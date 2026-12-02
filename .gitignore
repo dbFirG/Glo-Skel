@@ -19,3 +19,6 @@ graphify-out/
 !docs/*.gif
 !examples/*.bvh
 !docs/*.png
+!help/*.mp4
+help/splash.jpg
+help/status.jpg

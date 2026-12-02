@@ -5,13 +5,29 @@ import json
 import msvcrt
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
 
+def enable_vt():
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-11)
+        mode = ctypes.c_uint()
+        if k.GetConsoleMode(h, ctypes.byref(mode)):
+            return bool(k.SetConsoleMode(h, mode.value | 0x0004))
+    except Exception:
+        pass
+    return False
+
+
+VT = enable_vt()
+
 from rich import box
 from rich.align import Align
-from rich.console import Group
+from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
@@ -21,8 +37,14 @@ os.environ.setdefault("GLOG_minloglevel", "3")
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 import animal2bvh
+import face2bvh
+import formats
 import models
+import nvidia_pose
 import parts as P
+import props
+import splash
+import overlay
 import video2bvh
 from paths import APP_DIR as HERE, VERSION
 
@@ -35,6 +57,114 @@ SPIN = "|/-\\"
 FPS = [0, 24, 25, 30, 60]
 
 EN = {
+    'Недавно': 'Recent',
+    'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': 'Videos from the program folder. ◄ ► to browse, Enter: pick any file.',
+    'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.': 'What is in the frame: a human (basic, or with fingers and face), an animal, or a face only.',
+    '«На месте» для бега на месте и циклов; «с перемещением» как в видео.': '"In place" for running on the spot and loops; "with travel" as in the video.',
+    'Подпрыгивание: оставить естественное покачивание таза или убрать.': 'Bounce: keep the natural sway of the hips or remove it.',
+    'Бесшовный цикл: анимация без шва, годится для бега на месте.': 'Seamless loop: an animation without a seam, good for running in place.',
+    'Без скольжения ног: ход считается от опорных ног.': 'No foot sliding: travel is computed from the planted feet.',
+    'Сглаживание: больше значит плавнее, но теряются резкие движения.': 'Smoothing: more means smoother, but sharp moves get lost.',
+    'FPS анимации: как в видео или 24, 25, 30, 60.': 'Animation FPS: as in the video, or 24, 25, 30, 60.',
+    'Начало отрезка, сек. ◄ ► шаг 0,5.': 'Start of the range, sec. ◄ ► step 0.5.',
+    'Конец отрезка, сек. 0 значит до конца видео.': 'End of the range, sec. 0 means to the end of the video.',
+    'Обработать подряд все видео из папки программы.': 'Process every video in the program folder in a row.',
+    'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.': 'Hands: the "smart" mode finds hands with a separate model, more accurate but slower.',
+    'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.': 'Body parts: keep only the chosen parts (face, arms, legs…). Enter opens the page.',
+    'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.': 'Held object: a cup, a sword or your own model. Enter opens the page.',
+    'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.': 'Character build: face, body and fingers from different videos. Enter opens the page.',
+    'Формат файла: BVH, GLB (glTF) или оба.': 'File format: BVH, GLB (glTF) or both.',
+    'Запустить конвертацию выбранного видео (клавиша R).': 'Start converting the selected video (key R).',
+    'Открыть папку программы с результатами.': 'Open the program folder with the results.',
+    'Удалить кэш поз (повторный запуск станет дольше).': 'Delete the pose cache (the next run will take longer).',
+    'Язык, тема, облако NVIDIA и видео-инструкция.': 'Language, theme, NVIDIA cloud and the video tutorial.',
+    'Наш Телеграм-канал.': 'Our Telegram channel.',
+    'Выход (клавиша Q).': 'Quit (key Q).',
+    'Источник': 'Source',
+    'Движение и вид': 'Motion and look',
+    'Время и частота': 'Time and rate',
+    'Дополнительно': 'Extras',
+    'Вывод': 'Output',
+    'запуск': 'run',
+    '► Видео: как получить и вставить ключ NVIDIA': '► Video: how to get and paste the NVIDIA key',
+    'Видео-инструкция не найдена: help/nvidia_tutorial.mp4': 'Tutorial video not found: help/nvidia_tutorial.mp4',
+    'Открываю видео-инструкцию в плеере по умолчанию.': 'Opening the tutorial in your default video player.',
+    'Глубина и ход': 'Depth and travel',
+    'облако NVIDIA': 'NVIDIA cloud',
+    'офлайн': 'offline',
+    'Ключ NVIDIA API': 'NVIDIA API key',
+    'ID функции': 'Function ID',
+    'задан': 'set',
+    'не задан': 'not set',
+    'Enter ввести': 'Enter to type',
+    'Облако NVIDIA (3D Body Pose) улучшает ход вперёд-назад. Нужен свой ключ с build.nvidia.com и ffmpeg; видео при этом уходит на сервер NVIDIA. Без ключа или при ошибке работает офлайн.': 'The NVIDIA cloud (3D Body Pose) improves forward/back travel. You need your own key from build.nvidia.com and ffmpeg; the video is sent to NVIDIA servers. Without a key, or on an error, it works offline.',
+    'Сначала введите ключ.': 'Enter the key first.',
+    'Вставьте значение (пусто = удалить)': 'Paste the value (empty = remove)',
+    'Сохранено в settings.json на этом компьютере.': 'Saved in settings.json on this computer.',
+    'Ход и глубина из облака NVIDIA.': 'Travel and depth came from the NVIDIA cloud.',
+    'Облако не сработало, использован офлайн-расчёт: {e}': 'The cloud did not work, the offline estimate was used: {e}',
+    'Формат файла': 'File format',
+    'BVH (Blender, Maya, Unity)': 'BVH (Blender, Maya, Unity)',
+    'GLB / glTF (Blender, Godot, Unity, Unreal)': 'GLB / glTF (Blender, Godot, Unity, Unreal)',
+    'оба: BVH и GLB': 'both: BVH and GLB',
+    'Сборка персонажа': 'Character build',
+    ' Сборка персонажа ': ' Character build ',
+    'разделы из разных видео': 'sections from different videos',
+    'разделов: {n}': 'sections: {n}',
+    'Лицо (крупный план: голова, мимика)': 'Face (close-up: head, expressions)',
+    'Тело (корпус, руки, ноги)': 'Body (torso, arms, legs)',
+    'Пальцы (кисти крупно)': 'Fingers (hands close-up)',
+    '(выкл)': '(off)',
+    '► Собрать': '► Build',
+    'Каждый раздел берёт своё видео. Сначала лицо, потом тело и пальцы. Результат: файл на раздел и character.glo.json; в Blender: --project character.glo.json (общая анимация одной модели).': 'Each section takes its own video. Face first, then body and fingers. Result: one file per section and character.glo.json; in Blender: --project character.glo.json (one shared animation of one model).',
+    'Выберите видео хотя бы для одного раздела.': 'Pick a video for at least one section.',
+    'Раздел «{sec}»: {name}': 'Section "{sec}": {name}',
+    '√ Собрано разделов: {n}  выберите папку…': '√ Sections built: {n}  choose a folder…',
+    'Куда сохранить персонажа': 'Where to save the character',
+    'Только лицо (говорящая голова, плеч не нужно)': 'Face only (talking head, no shoulders needed)',
+    'голова': 'head',
+    'правая нога': 'right leg',
+    'левая нога': 'left leg',
+    'Видно лишь часть времени, пропажи достроены по соседним кадрам (см. .fill.json): {p}': 'Seen only part of the time, gaps filled from the neighbouring frames (see .fill.json): {p}',
+    'Не в кадре, кости не созданы: {p}': 'Not in the frame, no bones made: {p}',
+    'коробка': 'box',
+    'мяч': 'ball',
+    'меч': 'sword',
+    'палка': 'stick',
+    'книга': 'book',
+    'телефон': 'phone',
+    'бутылка': 'bottle',
+    'чашка': 'cup',
+    'Предмет попадёт в .bvh как кость в кисти и в файл .prop.json; в Blender его создаст и прикрепит скрипт blender/apply_bvh_to_model.py. 0 = весь клип.': 'The prop goes into the .bvh as a bone in the hand and into a .prop.json file; in Blender the script blender/apply_bvh_to_model.py creates and attaches it. 0 = whole clip.',
+    'Предмет: 3D-модель или файл параметров': 'Prop: a 3D model or a parameters file',
+    ' Предмет в руке ': ' Prop in hand ',
+    '3D-модель или .json с параметрами': '3D model or a .json with parameters',
+    'Загрузить файл…': 'Load a file…',
+    'весь клип': 'whole clip',
+    'Держит до, сек': 'Holds until, sec',
+    'Держит с, сек': 'Holds from, sec',
+    'поперёк кисти (рукоятка)': 'across the hand (handle)',
+    'от ладони (чашка, телефон)': 'up from the palm (cup, phone)',
+    'вдоль пальцев (меч, палка)': 'along the fingers (sword, stick)',
+    'Как лежит в руке': 'How it sits in the hand',
+    'Длина, см': 'Length, cm',
+    'Толщина, см': 'Thickness, cm',
+    'Ширина, см': 'Width, cm',
+    'левая': 'left',
+    'правая': 'right',
+    'Рука': 'Hand',
+    'Предмет': 'Prop',
+    'левая рука': 'left hand',
+    'правая рука': 'right hand',
+    'из файла': 'from a file',
+    'без предмета': 'no prop',
+    'Предмет в руке': 'Prop in hand',
+    '(только у «улучшенного» человека)': '(full person mode only)',
+    'максимум: все попытки (дольше)': 'max: every attempt (slower)',
+    'умный: отдельная модель на обрезках': 'smart: separate model on crops',
+    'стандартный (общая модель)': 'standard (one shared model)',
+    'Кисти': 'Hand finding',
+    'Своя модель: скрипт blender/apply_bvh_to_model.py': 'Your own character: script blender/apply_bvh_to_model.py',
     '× Не скачалось: {names}. Нужен интернет; без этих моделей часть функций не заработает.': "× Couldn't download: {names}. You need internet; some features won't work without these models.",
     'Все нейросети на месте.': 'All neural nets are in place.',
     'Скачиваю {name} ({mb} МБ)…': 'Downloading {name} ({mb} MB)…',
@@ -139,6 +269,109 @@ EN = {
     'Тема': 'Theme',
 }
 ZH = {
+    'Недавно': '最近',
+    'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': '程序文件夹中的视频。◄ ► 浏览，回车选择任意文件。',
+    'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.': '画面内容：人物（基础或含手指和面部）、动物或仅面部。',
+    '«На месте» для бега на месте и циклов; «с перемещением» как в видео.': '“原地”用于原地跑和循环；“带位移”与视频一致。',
+    'Подпрыгивание: оставить естественное покачивание таза или убрать.': '起伏：保留骨盆的自然晃动或去除。',
+    'Бесшовный цикл: анимация без шва, годится для бега на месте.': '无缝循环：没有接缝的动画，适合原地跑。',
+    'Без скольжения ног: ход считается от опорных ног.': '防滑步：根据着地的脚计算位移。',
+    'Сглаживание: больше значит плавнее, но теряются резкие движения.': '平滑：数值越大越顺滑，但会丢失急速动作。',
+    'FPS анимации: как в видео или 24, 25, 30, 60.': '动画帧率：与视频相同，或 24、25、30、60。',
+    'Начало отрезка, сек. ◄ ► шаг 0,5.': '片段开始（秒），◄ ► 步长 0.5。',
+    'Конец отрезка, сек. 0 значит до конца видео.': '片段结束（秒），0 表示到视频结尾。',
+    'Обработать подряд все видео из папки программы.': '依次处理程序文件夹中的所有视频。',
+    'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.': '手部：“智能”模式用单独的模型找手，更准但更慢。',
+    'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.': '身体部位：只保留所选部位（脸、手臂、腿…），回车打开页面。',
+    'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.': '手持物：杯子、剑或自己的模型，回车打开页面。',
+    'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.': '角色组装：来自不同视频的脸、身体和手指，回车打开页面。',
+    'Формат файла: BVH, GLB (glTF) или оба.': '文件格式：BVH、GLB (glTF) 或两者。',
+    'Запустить конвертацию выбранного видео (клавиша R).': '开始转换所选视频（R 键）。',
+    'Открыть папку программы с результатами.': '打开存放结果的程序文件夹。',
+    'Удалить кэш поз (повторный запуск станет дольше).': '删除姿态缓存（下次运行会更慢）。',
+    'Язык, тема, облако NVIDIA и видео-инструкция.': '语言、主题、NVIDIA 云端和视频教程。',
+    'Наш Телеграм-канал.': '我们的 Telegram 频道。',
+    'Выход (клавиша Q).': '退出（Q 键）。',
+    'Источник': '来源',
+    'Движение и вид': '动作与外观',
+    'Время и частота': '时间与帧率',
+    'Дополнительно': '更多',
+    'Вывод': '输出',
+    'запуск': '运行',
+    '► Видео: как получить и вставить ключ NVIDIA': '► 视频：如何获取并填入 NVIDIA 密钥',
+    'Видео-инструкция не найдена: help/nvidia_tutorial.mp4': '未找到教程视频：help/nvidia_tutorial.mp4',
+    'Открываю видео-инструкцию в плеере по умолчанию.': '正在用默认播放器打开教程视频。',
+    'Глубина и ход': '深度与移动',
+    'облако NVIDIA': 'NVIDIA 云端',
+    'офлайн': '离线',
+    'Ключ NVIDIA API': 'NVIDIA API 密钥',
+    'ID функции': '函数 ID',
+    'задан': '已设置',
+    'не задан': '未设置',
+    'Enter ввести': '回车输入',
+    'Сначала введите ключ.': '请先输入密钥。',
+    'Сохранено в settings.json на этом компьютере.': '已保存在本机的 settings.json 中。',
+    'Ход и глубина из облака NVIDIA.': '移动与深度来自 NVIDIA 云端。',
+    'Формат файла': '文件格式',
+    'оба: BVH и GLB': '两者：BVH 和 GLB',
+    'Сборка персонажа': '角色组装',
+    ' Сборка персонажа ': ' 角色组装 ',
+    'разделы из разных видео': '来自不同视频的部分',
+    'разделов: {n}': '部分：{n}',
+    'Лицо (крупный план: голова, мимика)': '脸部（特写：头部、表情）',
+    'Тело (корпус, руки, ноги)': '身体（躯干、手臂、腿）',
+    'Пальцы (кисти крупно)': '手指（手部特写）',
+    '(выкл)': '（关）',
+    '► Собрать': '► 生成',
+    'Каждый раздел берёт своё видео. Сначала лицо, потом тело и пальцы. Результат: файл на раздел и character.glo.json; в Blender: --project character.glo.json (общая анимация одной модели).': '每个部分使用各自的视频。先脸部，再身体和手指。结果：每部分一个文件和 character.glo.json；在 Blender 中使用 --project character.glo.json（同一模型的一份动画）。',
+    'Выберите видео хотя бы для одного раздела.': '请至少为一个部分选择视频。',
+    'Раздел «{sec}»: {name}': '部分“{sec}”：{name}',
+    '√ Собрано разделов: {n}  выберите папку…': '√ 已生成部分：{n}  请选择文件夹…',
+    'Куда сохранить персонажа': '角色保存到哪里',
+    'Только лицо (говорящая голова, плеч не нужно)': '仅脸部（说话的头部，不需要肩膀）',
+    'голова': '头',
+    'правая нога': '右腿',
+    'левая нога': '左腿',
+    'Видно лишь часть времени, пропажи достроены по соседним кадрам (см. .fill.json): {p}': '只在部分时间可见，缺失部分根据前后帧补全（见 .fill.json）：{p}',
+    'Не в кадре, кости не созданы: {p}': '不在画面中，未生成骨骼：{p}',
+    'коробка': '盒子',
+    'мяч': '球',
+    'меч': '剑',
+    'палка': '木棍',
+    'книга': '书',
+    'телефон': '手机',
+    'бутылка': '瓶子',
+    'чашка': '杯子',
+    'Предмет попадёт в .bvh как кость в кисти и в файл .prop.json; в Blender его создаст и прикрепит скрипт blender/apply_bvh_to_model.py. 0 = весь клип.': '道具会作为手部骨骼写入 .bvh，并生成 .prop.json；在 Blender 中由脚本 blender/apply_bvh_to_model.py 创建并绑定。0 = 整个视频。',
+    'Предмет: 3D-модель или файл параметров': '道具：3D模型或参数文件',
+    ' Предмет в руке ': ' 手中道具 ',
+    '3D-модель или .json с параметрами': '3D模型或参数 .json',
+    'Загрузить файл…': '加载文件…',
+    'весь клип': '整个视频',
+    'Держит до, сек': '持有结束（秒）',
+    'Держит с, сек': '持有开始（秒）',
+    'поперёк кисти (рукоятка)': '横跨手掌（握把）',
+    'от ладони (чашка, телефон)': '垂直手掌（杯子、手机）',
+    'вдоль пальцев (меч, палка)': '沿手指方向（剑、棍）',
+    'Как лежит в руке': '握持方式',
+    'Длина, см': '长度（厘米）',
+    'Толщина, см': '厚度（厘米）',
+    'Ширина, см': '宽度（厘米）',
+    'левая': '左',
+    'правая': '右',
+    'Рука': '手',
+    'Предмет': '道具',
+    'левая рука': '左手',
+    'правая рука': '右手',
+    'из файла': '来自文件',
+    'без предмета': '无道具',
+    'Предмет в руке': '手中道具',
+    '(только у «улучшенного» человека)': '（仅“人物：完整”）',
+    'максимум: все попытки (дольше)': '最强：全部尝试（更慢）',
+    'умный: отдельная модель на обрезках': '智能：单独模型检测手部裁剪',
+    'стандартный (общая модель)': '标准（通用模型）',
+    'Кисти': '手部检测',
+    'Своя модель: скрипт blender/apply_bvh_to_model.py': '用于自己的角色：脚本 blender/apply_bvh_to_model.py',
     '× Не скачалось: {names}. Нужен интернет; без этих моделей часть функций не заработает.': '× 下载失败：{names}。需要联网；缺少这些模型，部分功能无法使用。',
     'Все нейросети на месте.': '所有模型都已就绪。',
     'Скачиваю {name} ({mb} МБ)…': '正在下载 {name}（{mb} MB）…',
@@ -254,7 +487,8 @@ THEMES = [
 ]
 ACCENT = ACCENT2 = OK = BAD = WARN = PINK = HL = ""
 
-cfg = {"lang": None, "theme": "neon"}
+cfg = {"lang": None, "theme": "neon", "nv_on": False, "nv_key": "", "nv_func": "", "last": {}}
+LAST_KEYS = ["loop", "foot", "hands", "who", "move", "bob", "sigma", "fps", "split", "fmt", "parts"]
 
 RU_LANGS = {"ru", "be", "uk", "kk"}
 RU_SURE = {"RU", "BY", "UA", "KZ"}
@@ -314,7 +548,15 @@ def load_cfg():
             cfg.update({k: v for k, v in json.load(fh).items() if k in cfg})
     except (OSError, ValueError):
         pass
+    for k, v_ in (cfg.get("last") or {}).items():
+        if k in LAST_KEYS and k in st and type(v_) is type(st[k]):
+            st[k] = v_
     apply_theme()
+
+
+def save_last():
+    cfg["last"] = {k: st[k] for k in LAST_KEYS}
+    save_cfg()
 
 
 def save_cfg():
@@ -337,14 +579,30 @@ MOVES = [
 WHO = ["Человек: базовый (тело, руки, ноги)",
        "Человек: улучшенный (+ пальцы, челюсть, глаза)",
        "Человек: улучшенный + кости волос",
-       "Животное (4 лапы, вид сбоку)"]
-st = {"loop": False, "foot": False, "who": 0, "vid": 0, "move": 1, "bob": True, "sigma": 1.5, "fps": 3,
+       "Животное (4 лапы, вид сбоку)",
+       "Только лицо (говорящая голова, плеч не нужно)"]
+st = {"loop": False, "foot": False, "hands": 1, "who": 0, "vid": 0, "move": 1, "bob": True, "sigma": 1.5, "fps": 3,
       "start": 0.0, "end": 0.0, "batch": False, "msg": None, "kind": "info",
-      "busy": False, "t0": 0.0, "page": "main", "split": False,
+      "busy": False, "t0": 0.0, "log": [], "fmt": 0, "page": "main", "split": False,
       "parts": {"human": [], "animal": []}}
-PARTS_ROW = 11
-RUN, OPEN, CLEAR, SETTINGS, SUPPORT, QUIT = 12, 13, 14, 15, 16, 17
-N_ITEMS = 18
+PARTS_ROW = 12
+PROP_ROW = 13
+BUILD_ROW = 14
+FORMAT_ROW = 15
+RUN, OPEN, CLEAR, SETTINGS, SUPPORT, QUIT = 16, 17, 18, 19, 20, 21
+N_ITEMS = 22
+FORMAT_TEXT = ["BVH (Blender, Maya, Unity)", "GLB / glTF (Blender, Godot, Unity, Unreal)", "оба: BVH и GLB"]
+BUILD_KEYS = ["face", "body", "hands"]
+BUILD_TITLES = {"face": "Лицо (крупный план: голова, мимика)", "body": "Тело (корпус, руки, ноги)",
+                "hands": "Пальцы (кисти крупно)"}
+bsec = {"face": -1, "body": -1, "hands": -1}
+PROP_NAMES = {"cup": "чашка", "bottle": "бутылка", "phone": "телефон", "book": "книга", "stick": "палка",
+              "sword": "меч", "ball": "мяч", "box": "коробка"}
+PROP_KEYS = list(props.PRESETS)
+AXIS_TEXT = {"along": "вдоль пальцев (меч, палка)", "up": "от ладони (чашка, телефон)", "across": "поперёк кисти (рукоятка)"}
+pui = {"type": 0, "hand": "R", "size": [10.0, 10.0, 10.0], "axis": "up", "frm": 0.0, "to": 0.0, "file": None}
+HANDS = ["off", "smart", "max"]
+HANDS_TEXT = ["стандартный (общая модель)", "умный: отдельная модель на обрезках", "максимум: все попытки (дольше)"]
 
 
 def hex2rgb(h):
@@ -364,7 +622,13 @@ def gradient(s, bold=True):
     return t
 
 
+def term_lines():
+    return shutil.get_terminal_size((100, 40)).lines
+
+
 def banner():
+    if term_lines() < 32:
+        return Align.center(gradient(f" {NAME} ", True), width=WIDTH)
     font = {"G": ("╔═╗", "║ ╦", "╚═╝"), "L": ("╦  ", "║  ", "╩═╝"), "O": ("╔═╗", "║ ║", "╚═╝"),
             "S": ("╔═╗", "╚═╗", "╚═╝"), "K": ("╦╔═", "╠╩╗", "╩ ╩"), "E": ("╔═╗", "║╣ ", "╚═╝"),
             ".": ("  ", "  ", "■ ")}
@@ -401,6 +665,50 @@ def parts_summary():
     return t + Text("  " + tr("(по файлу на часть)" if st["split"] else "(один файл)"), style="dim")
 
 
+def prop_label(i):
+    if i == 0:
+        return tr("без предмета")
+    if i <= len(PROP_KEYS):
+        return tr(PROP_NAMES[PROP_KEYS[i - 1]])
+    return tr("из файла") + (": " + os.path.basename(pui["file"]["model"] or "") if pui["file"] and pui["file"].get("model") else "")
+
+
+def prop_summary():
+    if pui["type"] == 0:
+        return Text(tr("без предмета"), style="dim")
+    hand = tr("правая рука") if pui["hand"] == "R" else tr("левая рука")
+    return Text(f"{prop_label(pui['type'])}, {hand}", style=ACCENT2)
+
+
+def build_prop():
+    if pui["type"] == 0:
+        return None
+    if pui["type"] <= len(PROP_KEYS):
+        spec = props.load_spec(PROP_KEYS[pui["type"] - 1], pui["hand"], list(pui["size"]))
+        spec["axis"] = pui["axis"]
+    elif pui["file"]:
+        spec = props.normalize(dict(pui["file"], hand=pui["hand"]))
+    else:
+        return None
+    if pui["to"] > pui["frm"]:
+        spec["held"] = [pui["frm"], pui["to"]]
+    return spec
+
+
+def build_summary():
+    n = sum(1 for k in BUILD_KEYS if bsec[k] >= 0)
+    if not n:
+        return Text(tr("разделы из разных видео"), style="dim")
+    return Text(tf("разделов: {n}", n=n), style=ACCENT2)
+
+
+def hands_value():
+    t = Text(tr(HANDS_TEXT[st["hands"]]), style=ACCENT2 if st["hands"] else "")
+    if st["who"] not in (1, 2):
+        t.append("  " + tr("(только у «улучшенного» человека)"), style="dim")
+    return t
+
+
 def settings(vids):
     name = os.path.basename(vids[st["vid"]]) if vids else tr("(нет видео в папке)")
     cached = vids and os.path.exists(vids[st["vid"]] + ".pose.npz")
@@ -422,7 +730,11 @@ def settings(vids):
         ("→ ", "Начало, сек", Text(f"{st['start']:.1f}")),
         ("← ", "Конец, сек", Text(f"{st['end']:.1f}" if st["end"] else tr("до конца"))),
         ("▒ ", "Все видео папки", toggle(st["batch"], "да", "нет")),
+        ("☼", "Кисти", hands_value()),
         ("♦", "Части тела", parts_summary()),
+        ("♣", "Предмет в руке", prop_summary()),
+        ("▦", "Сборка персонажа", build_summary()),
+        ("◊", "Формат файла", Text(tr(FORMAT_TEXT[st["fmt"]]), style=ACCENT2 if st["fmt"] else "")),
     ]
 
 
@@ -439,11 +751,15 @@ def settings_panel(vids, sel):
         val = Text.assemble(("◄ ", ACCENT2), value, (" ►", ACCENT2)) if on else value
         if on and i == 0:
             val.append("   " + tr("Enter обзор…"), style="dim")
+        if on and i in (PROP_ROW, BUILD_ROW):
+            val.append("   " + tr("Enter открыть раздел"), style="dim")
         if on and i == PARTS_ROW:
             val.append("   " + tr("Enter открыть раздел"), style="dim")
+        if i in GROUPS and term_lines() >= 40:
+            t.add_row("", "", Text("── " + tr(GROUPS[i]) + " ", style=f"dim {ACCENT2}"), "")
         t.add_row(mark, icon, lab, val, style=f"on {HL}" if on else "")
     return Panel(t, title=gradient(f" {tr('Настройки')} "), title_align="left", box=box.ROUNDED,
-                 border_style=ACCENT, padding=(1, 2), width=WIDTH)
+                 border_style=ACCENT, padding=(0, 2), width=WIDTH)
 
 
 def actions_panel(sel):
@@ -460,21 +776,94 @@ def actions_panel(sel):
     return Panel(t, box=box.ROUNDED, border_style=ACCENT2, padding=(0, 1), width=WIDTH)
 
 
-def status_panel():
+HINTS = ['Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.', 'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.', '«На месте» для бега на месте и циклов; «с перемещением» как в видео.', 'Подпрыгивание: оставить естественное покачивание таза или убрать.', 'Бесшовный цикл: анимация без шва, годится для бега на месте.', 'Без скольжения ног: ход считается от опорных ног.', 'Сглаживание: больше значит плавнее, но теряются резкие движения.', 'FPS анимации: как в видео или 24, 25, 30, 60.', 'Начало отрезка, сек. ◄ ► шаг 0,5.', 'Конец отрезка, сек. 0 значит до конца видео.', 'Обработать подряд все видео из папки программы.', 'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.', 'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.', 'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.', 'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.', 'Формат файла: BVH, GLB (glTF) или оба.', 'Запустить конвертацию выбранного видео (клавиша R).', 'Открыть папку программы с результатами.', 'Удалить кэш поз (повторный запуск станет дольше).', 'Язык, тема, облако NVIDIA и видео-инструкция.', 'Наш Телеграм-канал.', 'Выход (клавиша Q).']
+GROUPS = {0: 'Источник', 2: 'Движение и вид', 7: 'Время и частота', 11: 'Дополнительно', 15: 'Вывод'}
+
+
+_img_cache = {}
+OV = {"o": None}
+
+
+def picture_lines(cols, rows):
+    """The picture as terminal cells. Only the half blocks every console font has are used: each cell holds
+    2x2 pixels and shows them as a top/bottom or a left/right split, whichever is closer."""
+    path = os.path.join(HERE, "help", "status.jpg")
+    key = (cols, rows)
+    if key in _img_cache:
+        return _img_cache[key]
+    lines = []
+    try:
+        import numpy as np
+        from PIL import Image, ImageEnhance, ImageFilter
+        im = Image.open(path).convert("RGB")
+        W, H = cols * 2, rows * 2
+        want = cols / (2.0 * rows)
+        if im.width / im.height > want:
+            nw = int(im.height * want)
+            x0 = (im.width - nw) // 2
+            im = im.crop((x0, 0, x0 + nw, im.height))
+        else:
+            nh = int(im.width / want)
+            y0 = int((im.height - nh) * 0.5)
+            im = im.crop((0, y0, im.width, y0 + nh))
+        im = im.resize((W, H), Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.0, 50, 2))
+        im = ImageEnhance.Brightness(im).enhance(1.1)
+        a = np.asarray(im, float).reshape(rows, 2, cols, 2, 3).transpose(0, 2, 1, 3, 4).reshape(rows, cols, 4, 3)
+        tl, tr, bl, br = (a[:, :, i] for i in range(4))
+        top, bot, lef, rig = (tl + tr) / 2, (bl + br) / 2, (tl + bl) / 2, (tr + br) / 2
+        err_h = ((tl - top) ** 2 + (tr - top) ** 2 + (bl - bot) ** 2 + (br - bot) ** 2).sum(-1)
+        err_v = ((tl - lef) ** 2 + (bl - lef) ** 2 + (tr - rig) ** 2 + (br - rig) ** 2).sum(-1)
+        hexc = lambda c: "#%02x%02x%02x" % (int(c[0]), int(c[1]), int(c[2]))
+        for r in range(rows):
+            t = Text(no_wrap=True)
+            for c in range(cols):
+                if err_h[r, c] <= err_v[r, c]:
+                    t.append("▀", style=f"{hexc(top[r, c])} on {hexc(bot[r, c])}")
+                else:
+                    t.append("▌", style=f"{hexc(lef[r, c])} on {hexc(rig[r, c])}")
+            lines.append(t)
+    except Exception:
+        lines = []
+    _img_cache[key] = lines
+    return lines
+
+
+def status_panel(sel=None, height=None, width=WIDTH):
+    big = height is not None
+    hint = tr(HINTS[sel]) if sel is not None and 0 <= sel < len(HINTS) else tr("Выберите настройки и нажмите «Запустить».")
     if st["busy"]:
         el = time.time() - st["t0"]
-        body = Text.assemble((f"{SPIN[int(el * 10) % len(SPIN)]} ", f"bold {ACCENT}"), st["msg"],
-                             (f"   {el:.0f}{tr(' с')}", "dim"))
+        now = Text.assemble((f"{SPIN[int(el * 10) % len(SPIN)]} ", f"bold {ACCENT}"), st["msg"] or "",
+                            (f"   {el:.0f}{tr(' с')}", "dim"))
         color = ACCENT
     else:
-        body = Text.from_markup(st["msg"] or tr("Выберите настройки и нажмите «Запустить»."))
+        now = Text.from_markup(st["msg"]) if st["msg"] else Text(hint, style="dim")
         color = {"ok": OK, "err": BAD}.get(st["kind"], "grey50")
-    return Panel(body, title=tr("Статус"), title_align="left", box=box.ROUNDED, border_style=color,
-                 padding=(0, 2), width=WIDTH)
+    if not big:
+        return Panel(now, title=tr("Статус"), title_align="left", box=box.ROUNDED, border_style=color,
+                     padding=(0, 2), width=width)
+    parts = [now]
+    if st["msg"] or st["busy"]:
+        parts += [Text(""), Text(hint, style="dim")]
+    old = st["log"][:-1] if st["log"] and st["log"][-1][1] == (st["msg"] and Text.from_markup(st["msg"]).plain) else st["log"]
+    if old:
+        parts += [Text(""), Text("── " + tr("Недавно") + " ", style=f"dim {ACCENT2}")]
+        for stamp, line, kind in old[-6:]:
+            parts.append(Text.assemble((stamp + "  ", "dim"), (line, {"ok": OK, "err": BAD}.get(kind, "grey62"))))
+    inner = width - 6
+    used = len(Console(width=inner, file=io.StringIO()).render_lines(Group(*parts), pad=False))
+    free = height - 4 - used - 1
+    rows = min(free, int(inner * 0.5625 / 2) + 4)
+    if rows >= 5 and os.path.exists(os.path.join(HERE, "help", "status.jpg")):
+        pic = [Text(" " * inner, style="on #010203", no_wrap=True) for _ in range(rows)] if OV["o"] else picture_lines(inner, rows)
+        if pic:
+            parts += [Text("")] * (free - rows + 1) + pic
+    return Panel(Group(*parts), title=tr("Статус"), title_align="left", box=box.ROUNDED, border_style=color,
+                 padding=(1, 2), width=width, height=height)
 
 
 def footer():
-    keys = [("↑↓", "выбор"), ("←→", "изменить"), ("Enter", "действие"), ("Esc", "назад"), ("q", "выход")]
+    keys = [("↑↓", "выбор"), ("←→", "изменить"), ("Enter", "действие"), ("R", "запуск"), ("Esc", "назад"), ("q", "выход")]
     t = Text(justify="center")
     for k, d in keys:
         t.append(f" {k} ", style=f"bold black on {ACCENT}")
@@ -532,7 +921,12 @@ def parts_panel(sel):
 
 
 def prog_rows():
-    return ["lang", "theme", "back"]
+    return ["lang", "theme", "nv_on", "nv_key", "nv_help", "back"]
+
+
+def nv_state():
+    key, func = nvidia_pose.credentials()
+    return bool(key), bool(func)
 
 
 def prog_panel(sel):
@@ -555,13 +949,226 @@ def prog_panel(sel):
             lab, val = tr("Язык"), Text(dict(LANGS)[lang()])
         elif row == "theme":
             lab, val = tr("Тема"), swatch
+        elif row == "nv_on":
+            lab, val = tr("Глубина и ход"), (Text(tr("облако NVIDIA"), style=f"bold {OK}") if cfg["nv_on"] else Text(tr("офлайн"), style="dim"))
+        elif row == "nv_key":
+            have = nv_state()[0]
+            lab, val = tr("Ключ NVIDIA API"), Text("●●●●●●●● " + tr("задан") if have else tr("не задан"), style=OK if have else "dim")
+            val.append("   " + tr("Enter ввести"), style="dim")
+        elif row == "nv_func":
+            have = nv_state()[1]
+            lab, val = tr("ID функции"), Text(tr("задан") if have else tr("не задан"), style=OK if have else "dim")
+            val.append("   " + tr("Enter ввести"), style="dim")
+        elif row == "nv_help":
+            lab, val = "", Text(tr("► Видео: как получить и вставить ключ NVIDIA"), style=f"bold {ACCENT2}")
         else:
             lab, val = "", Text(tr("← Назад"))
-        if on and row != "back":
+        if on and row in ("lang", "theme", "nv_on"):
             val = Text.assemble(("◄ ", ACCENT2), val, (" ►", ACCENT2))
         t.add_row(mark, Text(lab, style=f"bold {ACCENT}" if on else ""), val, style=f"on {HL}" if on else "")
-    return Panel(t, title=gradient(tr(" Настройки программы ")), title_align="left", box=box.ROUNDED,
-                 border_style=ACCENT, padding=(1, 2), width=WIDTH)
+    note = Text(tr("Облако NVIDIA (3D Body Pose) улучшает ход вперёд-назад. Нужен свой ключ с build.nvidia.com и ffmpeg; "
+                   "видео при этом уходит на сервер NVIDIA. Без ключа или при ошибке работает офлайн."), style="dim")
+    return Group(Panel(t, title=gradient(tr(" Настройки программы ")), title_align="left", box=box.ROUNDED,
+                       border_style=ACCENT, padding=(1, 2), width=WIDTH),
+                 Panel(note, box=box.ROUNDED, border_style="grey50", padding=(0, 2), width=WIDTH))
+
+
+def prop_rows():
+    return ["type", "hand", "w", "d", "l", "axis", "frm", "to", "file", "back"]
+
+
+def prop_panel(sel):
+    t = Table.grid(padding=(0, 1), expand=True)
+    t.add_column(width=2)
+    t.add_column(width=22)
+    t.add_column(ratio=1)
+    is_model = pui["type"] > len(PROP_KEYS)
+    for i, row in enumerate(prop_rows()):
+        on = i == sel
+        mark = Text("▌", style=f"bold {ACCENT2}") if on else Text(" ")
+        dim = row in ("w", "d", "l") and (pui["type"] == 0 or is_model)
+        if row == "type":
+            lab, val = tr("Предмет"), Text(prop_label(pui["type"]), style=ACCENT2 if pui["type"] else "")
+        elif row == "hand":
+            lab, val = tr("Рука"), Text(tr("правая") if pui["hand"] == "R" else tr("левая"))
+        elif row in ("w", "d", "l"):
+            k = "wdl".index(row)
+            lab, val = tr(("Ширина, см", "Толщина, см", "Длина, см")[k]), Text(f"{pui['size'][k]:.0f}")
+        elif row == "axis":
+            lab, val = tr("Как лежит в руке"), Text(tr(AXIS_TEXT[pui["axis"]]))
+        elif row == "frm":
+            lab, val = tr("Держит с, сек"), Text(f"{pui['frm']:.1f}")
+        elif row == "to":
+            lab, val = tr("Держит до, сек"), Text(f"{pui['to']:.1f}" if pui["to"] else tr("весь клип"))
+        elif row == "file":
+            lab, val = tr("Загрузить файл…"), Text(tr("3D-модель или .json с параметрами"), style="dim")
+        else:
+            lab, val = "", Text(tr("← Назад"))
+        if on and row not in ("file", "back"):
+            val = Text.assemble(("◄ ", ACCENT2), val, (" ►", ACCENT2))
+        t.add_row(mark, Text(lab, style="dim" if dim else (f"bold {ACCENT}" if on else "")), val,
+                  style=f"on {HL}" if on else "")
+    note = Text(tr("Предмет попадёт в .bvh как кость в кисти и в файл .prop.json; в Blender его создаст и прикрепит "
+                   "скрипт blender/apply_bvh_to_model.py. 0 = весь клип."), style="dim")
+    return Group(Panel(t, title=gradient(tr(" Предмет в руке ")), title_align="left", box=box.ROUNDED,
+                       border_style=ACCENT, padding=(1, 2), width=WIDTH),
+                 Panel(note, box=box.ROUNDED, border_style="grey50", padding=(0, 2), width=WIDTH))
+
+
+def prop_action(row, k):
+    d = -1 if k == "left" else 1
+    if row == "type":
+        pui["type"] = (pui["type"] + d) % (len(PROP_KEYS) + 2)
+        if 1 <= pui["type"] <= len(PROP_KEYS):
+            shape, size, axis = props.PRESETS[PROP_KEYS[pui["type"] - 1]]
+            pui["size"], pui["axis"] = [float(x) for x in size], axis
+        elif pui["type"] > len(PROP_KEYS) and not pui["file"]:
+            pui["type"] = 0 if d > 0 else len(PROP_KEYS)
+    elif row == "hand":
+        pui["hand"] = "L" if pui["hand"] == "R" else "R"
+    elif row in ("w", "d", "l"):
+        if k != "enter" and 1 <= pui["type"] <= len(PROP_KEYS):
+            i = "wdl".index(row)
+            pui["size"][i] = max(1.0, pui["size"][i] + d)
+    elif row == "axis":
+        order = list(AXIS_TEXT)
+        pui["axis"] = order[(order.index(pui["axis"]) + d) % len(order)]
+    elif row == "frm" and k != "enter":
+        pui["frm"] = max(0.0, round(pui["frm"] + 0.5 * d, 1))
+    elif row == "to" and k != "enter":
+        pui["to"] = max(0.0, round(pui["to"] + 0.5 * d, 1))
+    elif row == "file" and k == "enter":
+        load_prop_file()
+    elif row == "back":
+        return k == "enter"
+    return False
+
+
+def load_prop_file():
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askopenfilename(
+            title=tr("Предмет: 3D-модель или файл параметров"),
+            filetypes=[(tr("Предмет"), "*.json " + " ".join("*" + e for e in props.MODEL_EXT)), (tr("Все файлы"), "*.*")])
+        root.destroy()
+        if path:
+            pui["file"] = props.load_spec(path, pui["hand"])
+            pui["type"] = len(PROP_KEYS) + 1
+            say(tf("Выбрано: {p}", p=os.path.normpath(path)))
+    except Exception as e:
+        say(tf("× Ошибка: {e}", e=e), "err")
+
+
+def build_rows():
+    return [("sec", k) for k in BUILD_KEYS] + [("run", None), ("back", None)]
+
+
+def build_panel(sel, vids):
+    t = Table.grid(padding=(0, 1), expand=True)
+    t.add_column(width=2)
+    t.add_column(width=38)
+    t.add_column(ratio=1)
+    for i, (kind, key_) in enumerate(build_rows()):
+        on = i == sel
+        mark = Text("▌", style=f"bold {ACCENT2}") if on else Text(" ")
+        if kind == "sec":
+            j = bsec[key_]
+            val = Text(os.path.basename(vids[j])[:22], style=ACCENT2) if 0 <= j < len(vids) else Text(tr("(выкл)"), style="dim")
+            if on:
+                val = Text.assemble(("◄ ", ACCENT2), val, (" ►", ACCENT2), ("   " + tr("Enter обзор…"), "dim"))
+            lab = Text(f"{BUILD_KEYS.index(key_) + 1}. " + tr(BUILD_TITLES[key_]), style=f"bold {ACCENT}" if on else "")
+        elif kind == "run":
+            lab, val = Text(tr("► Собрать"), style=f"bold {OK}"), Text("")
+        else:
+            lab, val = Text(""), Text(tr("← Назад"))
+        t.add_row(mark, lab, val, style=f"on {HL}" if on else "")
+    note = Text(tr("Каждый раздел берёт своё видео. Сначала лицо, потом тело и пальцы. Результат: файл на раздел и "
+                   "character.glo.json; в Blender: --project character.glo.json (общая анимация одной модели)."), style="dim")
+    return Group(Panel(t, title=gradient(tr(" Сборка персонажа ")), title_align="left", box=box.ROUNDED,
+                       border_style=ACCENT, padding=(1, 2), width=WIDTH),
+                 Panel(note, box=box.ROUNDED, border_style="grey50", padding=(0, 2), width=WIDTH))
+
+
+def build_action(row, k, vids):
+    kind, key_ = row
+    d = -1 if k == "left" else 1
+    if kind == "sec":
+        if k == "enter":
+            pick_video(vids)
+            bsec[key_] = st["vid"]
+        else:
+            bsec[key_] = (bsec[key_] + 1 + d) % (len(vids) + 1) - 1
+    elif kind == "run" and k == "enter":
+        if not any(0 <= bsec[x] < len(vids) for x in BUILD_KEYS):
+            say(tr("Выберите видео хотя бы для одного раздела."), "err")
+        else:
+            st["busy"], st["t0"] = True, time.time()
+            threading.Thread(target=build_job, args=(list(vids),), daemon=True).start()
+    elif kind == "back":
+        return k == "enter"
+    return False
+
+
+def build_job(vids):
+    _, lx, lz = MOVES[st["move"]]
+    out, done = None, []
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), quiet_native():
+            for key_ in BUILD_KEYS:
+                if not 0 <= bsec[key_] < len(vids):
+                    continue
+                v = vids[bsec[key_]]
+                say(tf("Раздел «{sec}»: {name}", sec=tr(BUILD_TITLES[key_]).split(" (")[0], name=os.path.basename(v)))
+                out = os.path.splitext(v)[0] + f".{key_}.bvh"
+                if key_ == "face":
+                    res = face2bvh.convert_face(v, out, st["sigma"], st["start"], st["end"], FPS[st["fps"]])
+                elif key_ == "body":
+                    res = video2bvh.convert(v, out, st["sigma"], lx, lz, not st["bob"], st["start"], st["end"],
+                                            FPS[st["fps"]], st["loop"], st["foot"], False, False, [], False, "off", None)
+                else:
+                    res = video2bvh.convert(v, out, st["sigma"], lx, lz, not st["bob"], st["start"], st["end"],
+                                            FPS[st["fps"]], False, False, True, False, ["handL", "handR"], False,
+                                            HANDS[st["hands"]] if st["hands"] else "smart", None)
+                done.append((key_, res))
+        st["pending_build"] = done
+        say(f"[bold {OK}]" + tf("√ Собрано разделов: {n}  выберите папку…", n=len(done)) + "[/]", "ok")
+    except (SystemExit, Exception) as e:
+        say(tf("× Ошибка: {e}", e=e), "err")
+    st["busy"] = False
+
+
+PART_FOR = {"face": "face", "body": "body", "hands": "hands"}
+
+
+def build_save(done):
+    try:
+        import json
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        first = done[0][1][0]
+        folder = filedialog.askdirectory(title=tr("Куда сохранить персонажа"), initialdir=os.path.dirname(first))
+        root.destroy()
+        folder = os.path.normpath(folder) if folder else os.path.dirname(first)
+        secs = []
+        for key_, res in done:
+            dst = os.path.join(folder, os.path.basename(res[0]))
+            _move(res[0], dst)
+            secs.append({"name": key_, "bvh": os.path.basename(dst), "parts": PART_FOR[key_]})
+        path = os.path.join(folder, "character.glo.json")
+        with open(path, "w", encoding="utf8", newline="\n") as fh:
+            json.dump({"version": 1, "sections": secs}, fh, ensure_ascii=False, indent=2)
+    except Exception as e:
+        say(tf("× Не удалось сохранить: {e}. Файлы остались рядом с видео.", e=e), "err")
+        return
+    say(f"[bold {OK}]{tr('√ Сохранено:')}[/] {path}\n"
+        + "blender model.blend -b --python apply_bvh_to_model.py -- --project character.glo.json", "ok")
 
 
 def lang_panel(sel):
@@ -579,19 +1186,43 @@ def lang_panel(sel):
                  Panel(note, box=box.ROUNDED, border_style="grey50", padding=(0, 2), width=WIDTH))
 
 
+_probe = Console(width=WIDTH, file=io.StringIO())
+CON = Console(force_terminal=True, color_system="truecolor") if VT else None
+
+
 def render(sel, vids):
-    if st["page"] == "lang":
+    pg = st["page"]
+    if pg == "lang":
         return Align.center(Group(banner(), lang_panel(sel)))
-    if st["page"] == "parts":
-        return Align.center(Group(banner(), parts_panel(sel), status_panel(), footer()))
-    if st["page"] == "prog":
-        return Align.center(Group(banner(), prog_panel(sel), status_panel(), footer()))
-    return Align.center(Group(banner(), settings_panel(vids, sel), actions_panel(sel),
-                              status_panel(), footer()))
+    pages = {"build": lambda: [build_panel(sel, vids)], "parts": lambda: [parts_panel(sel)],
+             "prop": lambda: [prop_panel(sel)], "prog": lambda: [prog_panel(sel)]}
+    body = pages[pg]() if pg in pages else [settings_panel(vids, sel), actions_panel(sel)]
+    hint_sel = sel if pg == "main" else None
+    cols = shutil.get_terminal_size((100, 40)).columns
+    if cols >= WIDTH + 38:
+        main = Group(banner(), *body, footer())
+        height = len(_probe.render_lines(main, _probe.options, pad=False))
+        grid = Table.grid(padding=(0, 1))
+        grid.add_column(width=min(64, cols - WIDTH - 3))
+        grid.add_column(width=WIDTH)
+        grid.add_row(status_panel(hint_sel, height, min(64, cols - WIDTH - 3)), main)
+        out = Align.center(grid)
+        if OV["o"]:
+            lines = CON.render_lines(out, CON.options.update(height=None), pad=False)
+            rect = overlay.find_marked(lines)
+            OV["o"].set_rect(rect if rect and rect[3] <= shutil.get_terminal_size((100, 40)).lines else None)
+        return out
+    if OV["o"]:
+        OV["o"].set_rect(None)
+    return Align.center(Group(banner(), *body, status_panel(hint_sel), footer()))
 
 
 def say(msg, kind="info"):
     st["msg"], st["kind"] = msg, kind
+    plain = Text.from_markup(msg).plain if msg else ""
+    if plain and (not st["log"] or st["log"][-1][1] != plain):
+        st["log"].append((time.strftime("%H:%M"), plain, kind))
+        del st["log"][:-30]
 
 
 @contextlib.contextmanager
@@ -607,6 +1238,25 @@ def quiet_native():
         os.close(nul)
 
 
+PART_NAMES = {"legL": "левая нога", "legR": "правая нога", "armL": "левая рука", "armR": "правая рука", "head": "голова"}
+
+
+def visibility_notes():
+    if st["who"] in (3, 4):
+        return ""
+    rep_ = video2bvh.LAST_REPORT
+    lines = []
+    if cfg["nv_on"] and rep_.get("cloud"):
+        lines.append(tr("Ход и глубина из облака NVIDIA.") if rep_["cloud"] == "ok"
+                     else tf("Облако не сработало, использован офлайн-расчёт: {e}", e=rep_["cloud"]))
+    if rep_["absent"]:
+        lines.append(tf("Не в кадре, кости не созданы: {p}", p=", ".join(tr(PART_NAMES[x]) for x in rep_["absent"])))
+    if rep_["partial"]:
+        lines.append(tf("Видно лишь часть времени, пропажи достроены по соседним кадрам (см. .fill.json): {p}",
+                        p=", ".join(tr(PART_NAMES[x]) for x in rep_["partial"])))
+    return "\n".join(lines)
+
+
 def job(vids):
     _, lx, lz = MOVES[st["move"]]
     targets = vids if st["batch"] else vids[st["vid"]:st["vid"] + 1]
@@ -616,7 +1266,9 @@ def job(vids):
         with contextlib.redirect_stdout(io.StringIO()), quiet_native():
             for v in targets:
                 say(tf("Работаю: {name} (на новом видео - минуты, потом мгновенно)", name=os.path.basename(v)))
-                if st["who"] == 3:
+                if st["who"] == 4:
+                    done.append(face2bvh.convert_face(v, None, st["sigma"], st["start"], st["end"], FPS[st["fps"]]))
+                elif st["who"] == 3:
                     done.append(animal2bvh.convert_animal(
                         v, None, st["sigma"], lx, not st["bob"], st["start"], st["end"], FPS[st["fps"]],
                         loop=st["loop"], foot_lock=st["foot"], parts=keys, split=st["split"]))
@@ -624,8 +1276,13 @@ def job(vids):
                     done.append(video2bvh.convert(v, None, st["sigma"], lx, lz, not st["bob"],
                                                   st["start"], st["end"], FPS[st["fps"]],
                                                   st["loop"], st["foot"], st["who"] in (1, 2), st["who"] == 2,
-                                                  keys, st["split"]))
-        say(f"[bold {OK}]" + tf("√ Готово ({n} шт.)  выберите, куда сохранить…", n=len(done)) + "[/]", "ok")
+                                                  keys, st["split"], HANDS[st["hands"]], build_prop(), False,
+                                                  bool(cfg["nv_on"] and nv_state()[0])))
+        done = [(d_[0], d_[1], d_[2], formats.apply_format(d_[3], formats.FORMATS[st["fmt"]])) for d_ in done]
+        done = [(d_[3][0],) + d_[1:] for d_ in done]
+        st["notes"] = visibility_notes()
+        say(f"[bold {OK}]" + tf("√ Готово ({n} шт.)  выберите, куда сохранить…", n=len(done)) + "[/]"
+            + (("\n" + st["notes"]) if st["notes"] else ""), "ok")
         st["pending"] = done
     except SystemExit as e:
         say(tf("× Ошибка: {e}", e=e), "err")
@@ -691,9 +1348,19 @@ def change(sel, k, vids):
         st["end"] = max(0.0, round(st["end"] + 0.5 * d, 1))
     elif sel == 10:
         st["batch"] = not st["batch"]
+    elif sel == 11:
+        st["hands"] = (st["hands"] + d) % len(HANDS)
     elif sel == PARTS_ROW:
         if k == "enter":
             st["page"] = "parts"
+    elif sel == PROP_ROW:
+        if k == "enter":
+            st["page"] = "prop"
+    elif sel == BUILD_ROW:
+        if k == "enter":
+            st["page"] = "build"
+    elif sel == FORMAT_ROW:
+        st["fmt"] = (st["fmt"] + d) % len(FORMAT_TEXT)
     elif k == "enter" and sel == RUN:
         if not vids:
             say(tr("Положите видео в папку программы."), "err")
@@ -726,18 +1393,60 @@ def prog_action(row, k):
         i = [t for t, _, _ in THEMES].index(cfg["theme"])
         cfg["theme"] = THEMES[(i + d) % len(THEMES)][0]
         apply_theme()
+    elif row == "nv_on":
+        if not cfg["nv_on"] and not nv_state()[0]:
+            say(tr("Сначала введите ключ."), "err")
+        else:
+            cfg["nv_on"] = not cfg["nv_on"]
+    elif row in ("nv_key", "nv_func") and k == "enter":
+        ask_secret(row)
+    elif row == "nv_help" and k == "enter":
+        play_tutorial()
     elif row == "back":
         return k == "enter"
     save_cfg()
     return False
 
 
+def play_tutorial():
+    path = os.path.join(HERE, "help", "nvidia_tutorial.mp4")
+    if not os.path.exists(path):
+        say(tr("Видео-инструкция не найдена: help/nvidia_tutorial.mp4"), "err")
+        return
+    try:
+        os.startfile(path)
+        say(tr("Открываю видео-инструкцию в плеере по умолчанию."), "ok")
+    except OSError as e:
+        say(tf("× Ошибка: {e}", e=e), "err")
+
+
+def ask_secret(row):
+    try:
+        import tkinter as tk
+        from tkinter import simpledialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        title = tr("Ключ NVIDIA API") if row == "nv_key" else tr("ID функции")
+        value = simpledialog.askstring(title, tr("Вставьте значение (пусто = удалить)"), parent=root,
+                                       show="*" if row == "nv_key" else None)
+        root.destroy()
+    except Exception as e:
+        say(tf("× Ошибка: {e}", e=e), "err")
+        return
+    if value is not None:
+        cfg[row] = value.strip()
+        if not nv_state()[0]:
+            cfg["nv_on"] = False
+        say(tr("Сохранено в settings.json на этом компьютере."), "ok")
+
+
 def key():
     c = msvcrt.getwch()
     if c in ("\x00", "\xe0"):
-        return {"H": "up", "P": "down", "K": "left", "M": "right"}.get(msvcrt.getwch(), "")
+        return {"H": "up", "P": "down", "K": "left", "M": "right", "G": "home", "O": "end", "I": "pgup", "Q": "pgdn"}.get(msvcrt.getwch(), "")
     return {"\r": "enter", " ": "enter", "q": "quit", "й": "quit", "\x03": "quit", "\x1b": "esc",
-                                                  "l": "lang", "L": "lang", "д": "lang", "Д": "lang"}.get(c, "")
+                                                  "l": "lang", "L": "lang", "д": "lang", "Д": "lang", "r": "run", "R": "run", "к": "run", "К": "run"}.get(c, "")
 
 
 def _move(src, dst):
@@ -761,8 +1470,8 @@ def save_dialog(done):
         if len(paths) == 1:
             path = filedialog.asksaveasfilename(
                 title=tr("Куда сохранить анимацию"), initialdir=os.path.dirname(first),
-                initialfile=os.path.basename(first), defaultextension=".bvh",
-                filetypes=[("BVH (Blender)", "*.bvh")])
+                initialfile=os.path.basename(first), defaultextension=os.path.splitext(first)[1],
+                filetypes=[("BVH (Blender)", "*.bvh")] if first.endswith(".bvh") else [("GLB / glTF", "*.glb")])
             saved = [os.path.normpath(path)] if path else []
             if path:
                 _move(first, saved[0])
@@ -782,7 +1491,8 @@ def save_dialog(done):
     n, fps = done[-1][1], done[-1][2]
     tail = f"{where[0]}" + (f"  (+{len(where) - 1})" if len(where) > 1 else "")
     say(f"[bold {OK}]{tr('√ Сохранено:')}[/] {tail}\n" + tf("{n} кадров, {fps:.0f} fps.  ", n=n, fps=fps)
-        + "Blender: File → Import → Motion Capture (.bvh)", "ok")
+        + "Blender: File → Import → Motion Capture (.bvh)\n" + tr("Своя модель: скрипт blender/apply_bvh_to_model.py")
+        + (("\n" + st.get("notes", "")) if st.get("notes") else ""), "ok")
 
 
 def parts_action(row):
@@ -806,33 +1516,94 @@ def parts_action(row):
     return False
 
 
+def startup_view(pct, text):
+    k = round(40 * pct / 100)
+    bar_ = Text("█" * k, style=ACCENT) + Text("░" * (40 - k), style="dim") + Text(f"  {pct:3d}%", style="bold")
+    return Align.center(Group(banner(), Panel(Group(bar_, Text(text, style="dim")), box=box.ROUNDED,
+                                              border_style=ACCENT, padding=(1, 2), width=WIDTH)))
+
+
 def check_models():
     code = "en" if cfg["lang"] is None and not AUTO_SURE else lang()
     t = (lambda x: x) if code == "ru" else (lambda x: DICTS[code].get(x, x))
-    print(t("Проверяю нейросети…"))
+    keys = list(models.MODELS)
+    total = sum(models.MODELS[k][1] for k in keys) or 1
+    cur = {"done": 0, "part": 0, "text": t("Проверяю нейросети…")}
+    failed = []
 
-    def report(key, state, err):
-        name, size = models.MODELS[key][0], models.MODELS[key][1]
-        if state == "ok" or state == "done":
-            print(f"  √ {name}")
-        elif state == "download":
-            print("  " + t("Скачиваю {name} ({mb} МБ)…").format(name=name, mb=size // 1048576))
-        elif state == "fail":
-            print(f"  × {name}: {err}")
+    def pct():
+        return min(100, int(100 * (cur["done"] + cur["part"]) / total))
 
-    def progress(key, done, total):
-        print(f"\r    {done * 100 // total}%", end="", flush=True)
+    def work():
+        for key in keys:
+            name, size = models.MODELS[key][0], models.MODELS[key][1]
+            cur["text"] = t("Проверяю нейросети…") + "  " + name
+            cur["part"] = 0
 
-    failed = models.ensure(progress=progress, report=report)
+            def report(k, state, err, name=name, size=size):
+                if state == "download":
+                    cur["text"] = t("Скачиваю {name} ({mb} МБ)…").format(name=name, mb=size // 1048576)
+
+            def progress(k, done, tot, size=size):
+                cur["part"] = size * done // max(1, tot)
+
+            failed.extend(models.ensure([key], progress=progress, report=report))
+            cur["done"] += size
+            cur["part"] = 0
+        cur["text"] = t("Все нейросети на месте.") if not failed else ""
+
+    image = os.path.join(HERE, "help", "splash.jpg")
+    if not (os.path.exists(image) and splash.show(image, work, lambda: (pct(), cur["text"]), NAME, "v" + VERSION)):
+        th = threading.Thread(target=work, daemon=True)
+        with Live(get_renderable=lambda: startup_view(pct(), cur["text"]), screen=True, refresh_per_second=10, console=CON):
+            th.start()
+            while th.is_alive():
+                time.sleep(0.05)
+            time.sleep(0.35)
     if failed:
         names = ", ".join(models.MODELS[k][0] for k in failed)
         message = t("× Не скачалось: {names}. Нужен интернет; без этих моделей часть функций не заработает.").format(names=names)
         print(message)
         time.sleep(2.5)
         say(message, "err")
-    else:
-        print(t("Все нейросети на месте."))
-        time.sleep(0.4)
+
+
+def owns_console():
+    try:
+        import ctypes
+        ids = (ctypes.c_uint * 8)()
+        return ctypes.windll.kernel32.GetConsoleProcessList(ids, 8) <= 1
+    except Exception:
+        return True
+
+
+def open_own_window():
+    """Start the menu in a fresh console window so the old console text is not mixed into it."""
+    if os.environ.get("GLOSKEL_WINDOW") or "--here" in sys.argv or not sys.stdin.isatty() or owns_console():
+        return False
+    cmd = [sys.executable] + ([] if getattr(sys, "frozen", False) else [os.path.abspath(__file__)])
+    try:
+        subprocess.Popen(cmd, env=dict(os.environ, GLOSKEL_WINDOW="1"), cwd=HERE,
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+    except OSError:
+        return False
+    return True
+
+
+def maximize_console():
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        buf = ctypes.create_unicode_buffer(256)
+        for hwnd in (ctypes.windll.kernel32.GetConsoleWindow(), u.GetForegroundWindow()):
+            if hwnd:
+                u.GetClassNameW(hwnd, buf, 256)
+                if buf.value in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
+                    u.ShowWindow(hwnd, 3)
+                    time.sleep(0.15)
+                    return
+    except Exception:
+        pass
 
 
 def utf8_output():
@@ -866,21 +1637,38 @@ def cli(args):
 def main():
     if cli(sys.argv[1:]):
         return
+    if open_own_window():
+        return
     os.system("")
+    overlay.dpi()
+    maximize_console()
     load_cfg()
     check_models()
+    OV["o"] = overlay.start(os.path.join(HERE, "help", "status.jpg")) if VT else None
+    if OV["o"]:
+        import atexit
+        atexit.register(OV["o"].stop)
     print(f"\x1b]0;{NAME} {VERSION}\x07", end="")
-    vids, state = videos(), {"sel": 0, "psel": 0, "ssel": 0, "lsel": CHOICES.index(AUTO_LANG)}
+    vids, state = videos(), {"sel": 0, "psel": 0, "ssel": 0, "qsel": 0, "bsel": 0, "lsel": CHOICES.index(AUTO_LANG)}
     if cfg["lang"] is None and not AUTO_SURE:
         st["page"] = "lang"
-    cur = lambda: {"parts": state["psel"], "prog": state["ssel"], "lang": state["lsel"]}.get(st["page"], state["sel"])
-    with Live(get_renderable=lambda: render(cur(), vids), screen=True,
-              refresh_per_second=12, vertical_overflow="crop") as live:
+    cur = lambda: {"parts": state["psel"], "prog": state["ssel"], "prop": state["qsel"], "build": state["bsel"], "lang": state["lsel"]}.get(st["page"], state["sel"])
+    sig = lambda: (st["msg"], st["kind"], st["busy"], len(st["log"]), shutil.get_terminal_size((100, 40)))
+    last = {"sig": None, "t": 0.0}
+    with Live(get_renderable=lambda: render(cur(), vids), screen=True, auto_refresh=False, console=CON,
+              vertical_overflow="crop") as live:
         while True:
             if st.get("pending") and not st["busy"]:
                 done, st["pending"] = st["pending"], None
                 save_dialog(done)
+            if st.get("pending_build") and not st["busy"]:
+                done, st["pending_build"] = st["pending_build"], None
+                build_save(done)
             if not msvcrt.kbhit():
+                now, cur_sig = time.time(), sig()
+                if cur_sig != last["sig"] or (st["busy"] and now - last["t"] > 0.1):
+                    last["sig"], last["t"] = cur_sig, now
+                    live.refresh()
                 time.sleep(0.03)
                 continue
             k = key()
@@ -900,8 +1688,9 @@ def main():
                     st["page"] = "main"
                 live.refresh()
                 continue
-            if st["page"] in ("parts", "prog"):
-                rows, name = (parts_rows(), "psel") if st["page"] == "parts" else (prog_rows(), "ssel")
+            if st["page"] in ("parts", "prog", "prop", "build"):
+                rows, name = {"parts": (parts_rows(), "psel"), "prog": (prog_rows(), "ssel"), "prop": (prop_rows(), "qsel"),
+                              "build": (build_rows(), "bsel")}[st["page"]]
                 state[name] %= len(rows)
                 if k == "up":
                     state[name] = (state[name] - 1) % len(rows)
@@ -910,19 +1699,42 @@ def main():
                 elif k == "esc":
                     st["page"] = "main"
                 elif k in ("enter", "left", "right"):
-                    back = parts_action(rows[state[name]]) if name == "psel" else prog_action(rows[state[name]], k)
+                    act = {"psel": lambda r: parts_action(r), "ssel": lambda r: prog_action(r, k), "qsel": lambda r: prop_action(r, k),
+                           "bsel": lambda r: build_action(r, k, vids)}
+                    back = act[name](rows[state[name]])
                     if back:
                         st["page"] = "main"
                 live.refresh()
                 continue
+            if k in ("up", "down", "home", "end", "pgup", "pgdn") and not st["busy"]:
+                st["msg"] = None
             if k == "up":
                 state["sel"] = (state["sel"] - 1) % N_ITEMS
             elif k == "down":
                 state["sel"] = (state["sel"] + 1) % N_ITEMS
+            elif k == "home":
+                state["sel"] = 0
+            elif k == "end":
+                state["sel"] = N_ITEMS - 1
+            elif k == "pgup":
+                state["sel"] = max(0, state["sel"] - 5)
+            elif k == "pgdn":
+                state["sel"] = min(N_ITEMS - 1, state["sel"] + 5)
+            elif k == "run" and not st["busy"]:
+                state["sel"] = RUN
+                change(RUN, "enter", vids)
             elif k and not st["busy"] and change(state["sel"], k, vids):
                 break
+            if k in ("left", "right", "enter"):
+                save_last()
             live.refresh()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        if os.environ.get("GLOSKEL_WINDOW"):
+            input("Enter...")

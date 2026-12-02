@@ -83,13 +83,22 @@ def extract_plus(video, progress=None):
     return np.array(HL), np.array(HR), np.array(blend, float), names or [""] * 52, fps
 
 
-def load_plus(video, progress=None):
+def load_plus(video, hands="off", progress=None):
     cache = video + ".plus.npz"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache, allow_pickle=False)
-        return d["HL"], d["HR"], d["blend"], [str(x) for x in d["names"]], float(d["fps"])
-    HL, HR, blend, names, fps = extract_plus(video, progress)
-    np.savez(cache, HL=HL, HR=HR, blend=blend, names=np.array(names), fps=fps)
+        HL, HR, blend, names, fps = d["HL"], d["HR"], d["blend"], [str(x) for x in d["names"]], float(d["fps"])
+    else:
+        HL, HR, blend, names, fps = extract_plus(video, progress)
+        np.savez(cache, HL=HL, HR=HR, blend=blend, names=np.array(names), fps=fps)
+    if hands != "off":
+        import hands_detect
+        cL, cR = hands_detect.load_hands(video, hands, progress)
+        n = min(len(HL), len(cL))
+        HL, HR, blend = HL[:n].copy(), HR[:n].copy(), blend[:n]
+        for H, c in ((HL, cL[:n]), (HR, cR[:n])):
+            found = np.isfinite(c).all(axis=(1, 2))
+            H[found] = c[found]
     return HL, HR, blend, names, fps
 
 
@@ -97,9 +106,51 @@ def prepare(HL, HR, blend, sigma, s, e, min_seen=0.05):
     import video2bvh as v
     out = {}
     for key, a in (("HL", HL), ("HR", HR), ("blend", blend)):
-        a = a[s:e]
-        if np.isfinite(a).all(axis=tuple(range(1, a.ndim))).mean() < min_seen:
+        a = a[s:e].copy()
+        ok = np.isfinite(a).all(axis=tuple(range(1, a.ndim)))
+        if key != "blend":
+            ok &= plausible_hand(a)
+            a[~ok] = np.nan
+            ok &= steady_palm(a, 1 if key == "HL" else -1)
+            a[~ok] = np.nan
+        if ok.mean() < min_seen:
             out[key] = None
         else:
             out[key] = v.smooth(v.fill_nan(a), sigma)
+            if key != "blend":
+                out["m" + key] = ok
     return out
+
+
+def steady_palm(H, sg, radius=8):
+    """A single frame whose palm faces the opposite way to all its neighbours is a mirrored / wrong-hand detection."""
+    flip = np.array([1.0, -1, -1])
+    ok = np.isfinite(H).all(axis=(1, 2))
+    if ok.sum() < 3:
+        return ok
+    Hf = np.where(ok[:, None, None], H, 0.0) * flip
+    fw = Hf[:, 9] - Hf[:, 0]
+    fw /= np.linalg.norm(fw, axis=1, keepdims=True) + 1e-9
+    ix = Hf[:, 5] - Hf[:, 17]
+    ix /= np.linalg.norm(ix, axis=1, keepdims=True) + 1e-9
+    up = np.cross(ix, fw) if sg == 1 else np.cross(fw, ix)
+    up /= np.linalg.norm(up, axis=1, keepdims=True) + 1e-9
+    good = ok.copy()
+    idx = np.where(ok)[0]
+    for i in idx:
+        nb = idx[(np.abs(idx - i) <= radius) & (idx != i)]
+        if len(nb) >= 2 and float(np.dot(up[i], np.median(up[nb], axis=0))) < -0.5:
+            good[i] = False
+    return good
+
+
+def plausible_hand(H):
+    """A real hand keeps its proportions: the wrist-to-knuckle lengths must stay near their median."""
+    ok = np.isfinite(H).all(axis=(1, 2))
+    if ok.sum() < 3:
+        return ok
+    ln = np.stack([np.linalg.norm(H[:, i] - H[:, 0], axis=1) for i in (5, 9, 13, 17)], 1)
+    med = np.nanmedian(ln[ok], axis=0)
+    with np.errstate(invalid="ignore"):
+        good = (np.abs(ln / med - 1) < 0.3).all(axis=1)
+    return ok & good

@@ -1,4 +1,4 @@
-# Glo.Skel 1.0
+# Glo.Skel 1.1
 
 **English** | [Русский](README.ru.md)
 
@@ -17,7 +17,7 @@ A second example, a dance clip, shown as the skeleton only (front and side view)
 
 ## Run
 
-**exe (Windows):** download `GloSkel-1.0-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
+**exe (Windows):** download `GloSkel-1.1-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
 
 **From source** (Python 3.10+):
 
@@ -26,17 +26,48 @@ pip install -r requirements.txt
 python tui.py
 ```
 
-On every start the program checks the models in `models/` and downloads the missing ones (about 105 MB in total).
+On every start the program checks the models in `models/` and downloads the missing ones (about 113 MB in total).
 Put videos next to the program or pick any file with Enter on the "Video" row.
 Then in Blender: File > Import > Motion Capture (.bvh).
 
 ## What it does
 
+- Only what is in the frame: if the legs (or an arm, or the head) are cut off or hidden, no bones are made for them (`--keep-all` turns this off); a part that disappears for a while is filled in from the frames before and after (a smooth curve for short gaps, an easing to the rest pose for long ones, never beyond what that joint really did in the video), and a `.fill.json` next to the `.bvh` lists which stretches were filled in.
 - Human: basic skeleton (body, arms, legs) or full (+ fingers, jaw, eyes, face blendshapes as JSON, optional hair bones).
 - Animal: four-legged skeleton from a side view.
+- Hands: an optional second model looks for each hand on a crop around the wrist and retries with sharpening and zoom on fast or blurry frames (`--hands smart`).
 - Pick body parts: the face, a hand, a leg, the tail and so on, in one file or one file per part.
 - Seamless loop, no foot sliding, treadmill (in place) mode, smoothing, trimming, output FPS.
 - Interface in Russian, English and Chinese, five colour themes.
+
+## Put it on your own character
+
+`blender/apply_bvh_to_model.py` applies the `.bvh` to a ready-made model in Blender (Mixamo, VRM, Rigify-style, MMD):
+open it in the Scripting workspace, select the model's armature, press Run and pick the `.bvh` in the window.
+It aims the arms, legs and fingers the same way as the source, so T-pose and A-pose models both work.
+Details: [blender/README.md](blender/README.md).
+
+## Mixing videos and the face
+
+`face2bvh.py` (menu: "Face only") records a face close-up; `apply_bvh_to_model.py --src body.bvh:body,hands --src face.bvh:face` puts the body of one video and the face of another on one model and keys the model's face shape keys. See [blender/README.md](blender/README.md).
+
+## Character build (sections)
+
+Menu item "Character build": pick a separate video for the face, the body and the fingers, press Build. You get one file per section and `character.glo.json`; `apply_bvh_to_model.py -- --project character.glo.json` puts them all on one model (body first, the face last so the head follows the face video).
+
+## Optional: NVIDIA cloud for depth (your own key)
+
+Settings → "Depth and travel". Paste your own API key from build.nvidia.com; it is kept only in `settings.json` on your computer. Then the hip travel (forward/back and sideways) comes from NVIDIA's 3D Body Pose service; everything else stays local. **The video is sent to NVIDIA servers**, it needs `ffmpeg`, and with no key or on any error the offline estimate is used. CLI: `--cloud` with `NVIDIA_API_KEY`.
+
+The same settings page has a button that plays a short video tutorial (`help/nvidia_tutorial.mp4`) on getting the key.
+
+## File format
+
+Menu item "File format" or `--format bvh|glb|bvh+glb`. GLB (glTF) opens in Blender, Godot, Unity and Unreal; it carries the skeleton and the animation. For retargeting onto your own model use the BVH.
+
+## A held object
+
+`--prop cup|bottle|phone|book|stick|sword|ball|box|file` (or the menu page "Prop in hand") puts a marker bone in the hand and writes a `.prop.json`; the Blender script creates the object (a preset, your parameters or your own 3D model) and attaches it to the hand. See [blender/README.md](blender/README.md).
 
 ## Limits
 
@@ -62,6 +93,7 @@ python tui.py --version
 | `pose_landmarker_heavy.task` | MediaPipe (Google) |
 | `holistic_landmarker.task` | MediaPipe (Google) |
 | `efficientdet_lite0.tflite` | MediaPipe (Google) |
+| `hand_landmarker.task` | MediaPipe (Google), finds hands on crops around the wrists |
 | `rtm_animal_fp16.onnx` | RTMPose AP10K, Apache-2.0, via Hugging Face (mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO) |
 
 Telegram: https://t.me/GloSkel

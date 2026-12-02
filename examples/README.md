@@ -14,6 +14,8 @@ More calls:
 
 ```
 python video2bvh.py clip.mp4 out.bvh                          basic human skeleton, moves like in the video
+python video2bvh.py clip.mp4 out.bvh --plus --hands smart    full human, hands found on crops (finds more frames)
+python video2bvh.py clip.mp4 out.bvh --plus --prop cup --prop-hand R   a held cup (marker bone + out.bvh.prop.json)
 python video2bvh.py clip.mp4 out.bvh --plus --hair            full human + empty hair bone chains
 python video2bvh.py clip.mp4 out.bvh --loop                   seamless loop (plays in place)
 python video2bvh.py clip.mp4 out.bvh --foot-lock              travel taken from planted feet, no sliding

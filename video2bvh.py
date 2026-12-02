@@ -6,6 +6,11 @@ import cv2
 import numpy as np
 
 import models
+import props
+import visibility
+
+LAST_REPORT = {"absent": [], "partial": [], "foot_lock": None, "cloud": None}
+LAST_FILL = {}
 
 EAR_L, EAR_R = 7, 8
 SH_L, SH_R, EL_L, EL_R, WR_L, WR_R = 11, 12, 13, 14, 15, 16
@@ -27,7 +32,7 @@ def extract(video):
         sys.exit(f"Cannot open video: {video}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-    world, img = [], []
+    world, img, seen = [], [], []
     i = 0
     with vision.PoseLandmarker.create_from_options(opts) as lm:
         while True:
@@ -37,22 +42,23 @@ def extract(video):
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             res = lm.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
                                       int(i * 1000 / fps))
-            vis = res.pose_landmarks and min(res.pose_landmarks[0][k].visibility
-                                             for k in (SH_L, SH_R, HIP_L, HIP_R, KN_L, KN_R, AN_L, AN_R))
+            vis = res.pose_landmarks and min(res.pose_landmarks[0][k].visibility for k in (SH_L, SH_R))
             if res.pose_world_landmarks and vis > 0.5:
                 world.append([[p.x, p.y, p.z] for p in res.pose_world_landmarks[0]])
                 img.append([[p.x * w, p.y * h] for p in res.pose_landmarks[0]])
+                seen.append([p.visibility for p in res.pose_landmarks[0]])
             else:
                 world.append(np.full((33, 3), np.nan))
                 img.append(np.full((33, 2), np.nan))
+                seen.append(np.zeros(33))
             i += 1
             if i % 50 == 0:
                 print(f"  frame {i}", end="\r")
     cap.release()
     world, img = np.array(world, float), np.array(img, float)
     if len(world) == 0 or np.isnan(world).all():
-        sys.exit("No person detected in the video.")
-    return world, img, fps, w
+        sys.exit("No person detected in the video (at least both shoulders must be in the frame).")
+    return world, img, fps, w, np.array(seen, float)
 
 
 def fill_nan(a):
@@ -97,6 +103,79 @@ def swing(a, b):
     return np.eye(3) + vx + vx @ vx / (1 + c)
 
 
+SWING_LIMIT = {"ForeArm": 150, "Leg": 150, "Hand": 110, "Foot": 100}
+
+
+def cap_swing(a, b, limit):
+    """swing(a, b), but never turning more than `limit` degrees: real elbows, knees and wrists do not fold flat,
+    and near 180 degrees the axis of the rotation is undefined, which made the Euler angles flip."""
+    a, b = norm(a), norm(b)
+    ang = np.degrees(np.arccos(np.clip(np.dot(a, b), -1, 1)))
+    if ang <= limit:
+        return swing(a, b)
+    ax = np.cross(a, b)
+    if np.linalg.norm(ax) < 1e-6:
+        ax = np.cross(a, [0, 1, 0] if abs(a[1]) < 0.9 else [1, 0, 0])
+    ax = norm(ax)
+    t = np.radians(limit)
+    K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+    return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * (K @ K)
+
+
+AXIS = {"X": 0, "Y": 1, "Z": 2}
+CHANNEL_ORDER = {"ForeArm": "YZX", "Leg": "XZY", "ArmRoll": "XZY", "UpLegRoll": "YZX"}
+
+
+def axis_matrix(axis, deg):
+    c, sn = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    if axis == "X":
+        return np.array([[1, 0, 0], [0, c, -sn], [0, sn, c]])
+    if axis == "Y":
+        return np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]])
+    return np.array([[c, -sn, 0], [sn, c, 0], [0, 0, 1]])
+
+
+def matrix_order(angles, order):
+    """Rotation matrix for angles (deg) given in the channel order, first channel = leftmost factor."""
+    return axis_matrix(order[0], angles[0]) @ axis_matrix(order[1], angles[1]) @ axis_matrix(order[2], angles[2])
+
+
+def euler_order(R, order):
+    """Inverse of matrix_order: three angles (deg) in the channel order, e.g. 'YZX'."""
+    i, j, k = (AXIS[c] for c in order)
+    par = 1 if (j - i) % 3 == 1 else -1
+    b = np.arcsin(np.clip(par * R[i, k], -1, 1))
+    a = np.arctan2(-par * R[j, k], R[k, k])
+    g = np.arctan2(-par * R[i, j], R[i, i])
+    return np.degrees([a, b, g])
+
+
+def reorder(rot_zxy, order):
+    """(n, 3) angles stored as Z, X, Y -> the same rotations as angles in another channel order."""
+    return np.array([euler_order(euler_matrix(e), order) for e in rot_zxy])
+
+
+def euler_matrix(e):
+    return matrix_order([e[0], e[1], e[2]], "ZXY")
+
+
+def rot_about(axis, angle):
+    ax = norm(axis)
+    K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+    return np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * (K @ K)
+
+
+def hinge_angle(loc, d_loc, h_loc, local_axis, weight, prev):
+    """Roll (radians) of a bone about its own direction that makes the next joint (elbow / knee) bend about
+    `local_axis`. The roll lives in its own joint (ArmRoll / UpLegRoll), so the shoulder and hip keep plain
+    swing angles and the elbow / knee turn about one axis only: small, steady Euler angles."""
+    v = loc @ local_axis
+    d = norm(d_loc)
+    rho = np.arctan2(np.dot(np.cross(v, h_loc), d), np.dot(v, h_loc))
+    step = (rho - prev + np.pi) % (2 * np.pi) - np.pi
+    return prev + weight * step
+
+
 def euler_zxy(R):
     x = np.arcsin(np.clip(R[2, 1], -1, 1))
     z = np.arctan2(-R[0, 1], R[1, 1])
@@ -104,20 +183,40 @@ def euler_zxy(R):
     return np.degrees([z, x, y])
 
 
-def foot_lock_motion(rel, fy, hy):
+def foot_lock_motion(rel, fy, hy, tolf=0.1, vtolf=None, sharp=1.0, fps=30.0, cover=False):
     ground = fy.min(1)
     g_rel = ground - hy
     lo = np.percentile(g_rel, 5)
     air = np.clip((g_rel - lo) / (0.25 * abs(lo) + 1e-6), 0, 1)
-    tol = 0.1 * abs(lo) + 1e-6
+    tol = tolf * abs(lo) + 1e-6
     w = np.exp(-(((fy - ground[:, None]) / tol) ** 2)) * (1 - air)[:, None]
+    if vtolf:
+        w = w * np.exp(-((np.abs(np.gradient(fy, axis=0)) * fps / (vtolf * abs(lo) + 1e-6)) ** 2))
+    w = w ** sharp
     vel = np.gradient(rel, axis=0)
     den = w.sum(1)
     v = -(w[..., None] * vel).sum(1) / np.maximum(den, 1e-6)[:, None]
     v[den < 0.2] = np.nan
+    seen = float(np.isfinite(v[:, 0]).mean())
+    if not np.isfinite(v).any():
+        v = np.zeros_like(v)
     v = smooth(fill_nan(v), 1.5)
     pos = np.cumsum(v, axis=0)
-    return pos - pos[0]
+    pos = pos - pos[0]
+    return (pos, seen) if cover else pos
+
+
+def lock_travel(rel, fy, hy, depth_xz, fps, min_cover=0.35):
+    """Travel in x and z from the planted feet. Sideways it follows the feet; forward / back the feet only give
+    the step-sized motion (their depth scale is weak), the slow trend comes from the apparent body size.
+    Returns (pos, used): used is False when too few planted frames were found and the plain estimate is kept."""
+    pos, seen = foot_lock_motion(rel, fy, hy, 0.05, 0.3, 1.5, fps, True)
+    if seen < min_cover:
+        return depth_xz, False
+    sig = max(3.0, 0.8 * fps)
+    out = pos.copy()
+    out[:, 1] = smooth(depth_xz[:, 1:2], sig)[:, 0] + pos[:, 1] - smooth(pos[:, 1:2], sig)[:, 0]
+    return out, True
 
 
 def make_loop(rot, pos, fps, min_sec=1.0):
@@ -153,8 +252,35 @@ def despike(r, w=5, sigma=1.0):
     return smooth(np.median(np.stack([p[i:i + len(r)] for i in range(w)]), axis=0), sigma)
 
 
+def matrix_zxy(e):
+    z, x, y = np.radians(e)
+    cz, sz, cx, sx, cy, sy = np.cos(z), np.sin(z), np.cos(x), np.sin(x), np.cos(y), np.sin(y)
+    Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    Rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    return Rz @ Rx @ Ry
+
+
+def finger_limits(fname, j, sg):
+    """Anatomical range of a finger joint in (z, x, y) Euler degrees: z = bending, x = twist, y = spreading."""
+    if fname == "Thumb":
+        return np.array([-85., -85, -85]), np.array([85., 85, 85])
+    bend = (-115., 5.) if j > 0 else (-110., 25.)
+    if sg < 0:
+        bend = (-bend[1], -bend[0])
+    spread = 28. if j == 0 else 8.
+    twist = 12. if j == 0 else 8.
+    return np.array([bend[0], -twist, -spread]), np.array([bend[1], twist, spread])
+
+
+WRIST_LO, WRIST_HI = np.array([-75., -85, -40]), np.array([75., 85, 40])
+
+
+
+
 def add_plus(joints, plus, names, k, hair):
     fns = []
+    posts = []
     X, Y, Z = np.array([1., 0, 0]), np.array([0., 1, 0]), np.array([0., 0, 1])
     flip = np.array([1., -1, -1])
     fingers = {"Thumb": (1, 2, 3, 4), "Index": (5, 6, 7, 8), "Middle": (9, 10, 11, 12),
@@ -163,6 +289,8 @@ def add_plus(joints, plus, names, k, hair):
         if plus.get(key) is None:
             continue
         H = plus[key] * flip
+        mask = plus.get("m" + key)
+        mask = np.ones(len(H), bool) if mask is None else mask
         fw = H[:, 9] - H[:, 0]
         fw /= np.linalg.norm(fw, axis=1, keepdims=True) + 1e-9
         ix = H[:, 5] - H[:, 17]
@@ -172,7 +300,7 @@ def add_plus(joints, plus, names, k, hair):
         up /= np.linalg.norm(up, axis=1, keepdims=True) + 1e-9
         B = np.stack([fw, up, np.cross(fw, up)], axis=2)
         Brest = np.diag([sg, 1., sg])
-        Lm = np.median(np.einsum("nji,nkj->nki", B, H - H[:, :1]), axis=0)
+        Lm = np.median(np.einsum("nji,nkj->nki", B, H - H[:, :1])[mask], axis=0)
         Ghand = B @ Brest.T
         wrist = f"{s}Hand"
         joints[wrist] = (joints[wrist][0], joints[wrist][1], None)
@@ -183,17 +311,26 @@ def add_plus(joints, plus, names, k, hair):
                 name, a, b = f"{s}{fname}{j + 1}", idx[j], idx[j + 1]
                 end = Brest @ (Lm[b] - Lm[a]) if j == 2 else None
                 joints[name] = (prev, Brest @ (Lm[a] - Lm[pi]), end)
-                chains.append((name, prev, a, b, Brest @ norm(Lm[b] - Lm[a])))
+                chains.append((name, prev, a, b, Brest @ norm(Lm[b] - Lm[a]), finger_limits(fname, j, sg)))
                 prev, pi = name, a
 
         def fn(fr, G, rot, s=s, H=H, Gh=Ghand, chains=chains):
-            G[f"{s}Hand"] = Gh[fr]
-            rot[f"{s}Hand"][fr] = euler_zxy(G[f"{s}ForeArm"].T @ Gh[fr])
-            for name, parent, a, b, rest in chains:
+            e = np.clip(euler_zxy(G[f"{s}ForeArm"].T @ Gh[fr]), WRIST_LO, WRIST_HI)
+            G[f"{s}Hand"] = G[f"{s}ForeArm"] @ matrix_zxy(e)
+            rot[f"{s}Hand"][fr] = e
+            for name, parent, a, b, rest, (lo, hi) in chains:
                 loc = swing(rest, G[parent].T @ (H[fr, b] - H[fr, a]))
-                G[name] = G[parent] @ loc
-                rot[name][fr] = euler_zxy(loc)
+                e = np.clip(euler_zxy(loc), lo, hi)
+                G[name] = G[parent] @ matrix_zxy(e)
+                rot[name][fr] = e
         fns.append(fn)
+
+        def post(rot, s=s, mask=mask, chains=chains):
+            for j in [f"{s}Hand"] + [c[0] for c in chains]:
+                rot[j], kinds = visibility.fill_gaps(rot[j], mask, plus.get("fps", 30.0))
+                if j == f"{s}Hand" and not mask.all():
+                    LAST_FILL[f"hand{s}"] = kinds
+        posts.append(post)
 
     if plus.get("blend") is not None:
         bl = plus["blend"]
@@ -220,29 +357,42 @@ def add_plus(joints, plus, names, k, hair):
                 joints[name] = (prev, np.array(base if j == 0 else (0, -.06, 0)) * k,
                                 -Y * .06 * k if j == 2 else None)
                 prev = name
-    return fns
+    return fns, posts
 
 
-def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False):
+def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False, vis=None, fps=30.0):
     n = len(world)
     P = world.copy()
     P[..., 1] *= -1
     P[..., 2] *= -1
     mid = lambda f, a, b: (P[f, a] + P[f, b]) / 2
 
-    def med(fn):
-        return float(np.median([fn(f) for f in range(n)]))
+    def seen(*ids):
+        if vis is None:
+            return np.ones(n, bool)
+        return (vis[:, list(ids)] >= visibility.THRESHOLD).all(axis=1)
+
+    def med(fn, ok=None):
+        idx = range(n) if ok is None or not ok.any() else np.where(ok)[0]
+        return float(np.median([fn(f) for f in idx]))
+
+    def both(a, b, ids_a, ids_b):
+        """Average of the left and right length, using only the sides that are really in the picture."""
+        ok_a, ok_b = seen(*ids_a), seen(*ids_b)
+        vals = [med(a, ok_a), med(b, ok_b)]
+        used = [v for v, ok in zip(vals, (ok_a.any(), ok_b.any())) if ok]
+        return float(np.mean(used if used else vals))
     L = lambda a, b: (lambda f: np.linalg.norm(P[f, a] - P[f, b]))
     ln = {
-        "sw": med(L(SH_L, SH_R)), "hw": med(L(HIP_L, HIP_R)),
-        "torso": med(lambda f: np.linalg.norm(mid(f, SH_L, SH_R) - mid(f, HIP_L, HIP_R))),
-        "neck": med(lambda f: np.linalg.norm(mid(f, EAR_L, EAR_R) - mid(f, SH_L, SH_R))),
-        "uarm": (med(L(SH_L, EL_L)) + med(L(SH_R, EL_R))) / 2,
-        "farm": (med(L(EL_L, WR_L)) + med(L(EL_R, WR_R))) / 2,
-        "hand": (med(L(WR_L, IDX_L)) + med(L(WR_R, IDX_R))) / 2,
-        "thigh": (med(L(HIP_L, KN_L)) + med(L(HIP_R, KN_R))) / 2,
-        "shin": (med(L(KN_L, AN_L)) + med(L(KN_R, AN_R))) / 2,
-        "foot": (med(L(AN_L, TOE_L)) + med(L(AN_R, TOE_R))) / 2,
+        "sw": med(L(SH_L, SH_R), seen(SH_L, SH_R)), "hw": med(L(HIP_L, HIP_R), seen(HIP_L, HIP_R)),
+        "torso": med(lambda f: np.linalg.norm(mid(f, SH_L, SH_R) - mid(f, HIP_L, HIP_R)), seen(SH_L, SH_R, HIP_L, HIP_R)),
+        "neck": med(lambda f: np.linalg.norm(mid(f, EAR_L, EAR_R) - mid(f, SH_L, SH_R)), seen(EAR_L, EAR_R, SH_L, SH_R)),
+        "uarm": both(L(SH_L, EL_L), L(SH_R, EL_R), (SH_L, EL_L), (SH_R, EL_R)),
+        "farm": both(L(EL_L, WR_L), L(EL_R, WR_R), (EL_L, WR_L), (EL_R, WR_R)),
+        "hand": both(L(WR_L, IDX_L), L(WR_R, IDX_R), (WR_L, IDX_L), (WR_R, IDX_R)),
+        "thigh": both(L(HIP_L, KN_L), L(HIP_R, KN_R), (HIP_L, KN_L), (HIP_R, KN_R)),
+        "shin": both(L(KN_L, AN_L), L(KN_R, AN_R), (KN_L, AN_L), (KN_R, AN_R)),
+        "foot": both(L(AN_L, TOE_L), L(AN_R, TOE_R), (AN_L, TOE_L), (AN_R, TOE_R)),
     }
     ln["head"] = ln["neck"] * 1.2
 
@@ -253,16 +403,19 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False)
     for s, sg in (("L", 1), ("R", -1)):
         joints.update({
             f"{s}Arm": ("Chest", X * sg * ln["sw"] / 2, None),
-            f"{s}ForeArm": (f"{s}Arm", X * sg * ln["uarm"], None),
+            f"{s}ArmRoll": (f"{s}Arm", X * sg * ln["uarm"] * 0.25, None),
+            f"{s}ForeArm": (f"{s}ArmRoll", X * sg * ln["uarm"] * 0.75, None),
             f"{s}Hand": (f"{s}ForeArm", X * sg * ln["farm"], X * sg * ln["hand"]),
             f"{s}UpLeg": ("Hips", X * sg * ln["hw"] / 2, None),
-            f"{s}Leg": (f"{s}UpLeg", -Y * ln["thigh"], None),
+            f"{s}UpLegRoll": (f"{s}UpLeg", -Y * ln["thigh"] * 0.25, None),
+            f"{s}Leg": (f"{s}UpLegRoll", -Y * ln["thigh"] * 0.75, None),
             f"{s}Foot": (f"{s}Leg", -Y * ln["shin"], Z * ln["foot"]),
         })
 
-    extra = add_plus(joints, plus, names, med(L(EAR_L, EAR_R)) / 0.15, hair) if plus is not None else []
+    extra, posts = add_plus(joints, plus, names, med(L(EAR_L, EAR_R)) / 0.15, hair) if plus is not None else ([], [])
 
     rot = {j: np.zeros((n, 3)) for j in joints}
+    rolls = {}
     for f in range(n):
         hip_c, sh_c, ear_c = mid(f, HIP_L, HIP_R), mid(f, SH_L, SH_R), mid(f, EAR_L, EAR_R)
         G = {}
@@ -276,16 +429,31 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False)
                 ("L", 1, SH_L, EL_L, WR_L, IDX_L, HIP_L, KN_L, AN_L, TOE_L),
                 ("R", -1, SH_R, EL_R, WR_R, IDX_R, HIP_R, KN_R, AN_R, TOE_R)):
             for name, parent, a, b, rest in (
-                    (f"{s}Arm", "Chest", sh, el, X * sg), (f"{s}ForeArm", f"{s}Arm", el, wr, X * sg),
+                    (f"{s}Arm", "Chest", sh, el, X * sg), (f"{s}ForeArm", f"{s}ArmRoll", el, wr, X * sg),
                     (f"{s}Hand", f"{s}ForeArm", wr, ix, X * sg),
-                    (f"{s}UpLeg", "Hips", hp, kn, -Y), (f"{s}Leg", f"{s}UpLeg", kn, an, -Y),
+                    (f"{s}UpLeg", "Hips", hp, kn, -Y), (f"{s}Leg", f"{s}UpLegRoll", kn, an, -Y),
                     (f"{s}Foot", f"{s}Leg", an, to, Z)):
                 d_local = G[parent].T @ (P[f, b] - P[f, a])
-                loc = swing(rest, d_local)
+                loc = cap_swing(rest, d_local, SWING_LIMIT.get(name[1:], 180))
                 G[name] = G[parent] @ loc
                 rot[name][f] = euler_zxy(loc)
+                if name[1:] in ("Arm", "UpLeg"):
+                    arm = name[1:] == "Arm"
+                    u = P[f, el if arm else kn] - P[f, sh if arm else hp]
+                    w2 = P[f, wr if arm else an] - P[f, el if arm else kn]
+                    h = (sg if arm else 1) * (np.cross(w2, u) if arm else np.cross(u, w2))
+                    sin = np.linalg.norm(h) / (np.linalg.norm(u) * np.linalg.norm(w2) + 1e-9)
+                    if np.isfinite(sin) and sin > 1e-3:
+                        rolls[name] = hinge_angle(loc, d_local, G[parent].T @ norm(h), Y if arm else X,
+                                                  float(np.clip(sin / 0.25, 0, 1)), rolls.get(name, 0.0))
+                    roll = rot_about(rest, rolls.get(name, 0.0))
+                    G[name + "Roll"] = G[name] @ roll
+                    rot[name + "Roll"][f] = euler_zxy(roll)
         for fn in extra:
             fn(f, G, rot)
+
+    for post in posts:
+        post(rot)
 
     himg = (img[:, HIP_L] + img[:, HIP_R]) / 2
     simg = (img[:, SH_L] + img[:, SH_R]) / 2
@@ -303,16 +471,20 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False)
         feet = [[AN_L, HEEL_L, TOE_L], [AN_R, HEEL_R, TOE_R]]
         rel = np.stack([P[:, f[0]][:, [0, 2]] - hc[:, [0, 2]] for f in feet], 1)
         fy = np.stack([P[:, f, 1].min(1) for f in feet], 1)
-        pos[:, [0, 2]] = foot_lock_motion(rel, fy, hc[:, 1])
+        pos[:, [0, 2]], LAST_REPORT["foot_lock"] = lock_travel(rel, fy, hc[:, 1], pos[:, [0, 2]], fps)
     for j in joints:
         if j[0] in "LR" and any(t in j for t in ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")):
-            rot[j] = despike(rot[j])
+            rot[j] = despike(rot[j], 7, 2.0)
     return joints, rot, pos
 
 
 def write_bvh(path, joints, rot, pos, fps):
+    rotw = {}
     for j, r in rot.items():
-        rot[j] = np.degrees(np.unwrap(np.radians(r), axis=0))
+        order = CHANNEL_ORDER.get(j[1:], "ZXY") if j[0] in "LR" else "ZXY"
+        if order != "ZXY":
+            r = reorder(r, order)
+        rotw[j] = np.degrees(np.unwrap(np.radians(r), axis=0))
     children = {}
     for j, (p, _, _) in joints.items():
         children.setdefault(p, []).append(j)
@@ -325,7 +497,8 @@ def write_bvh(path, joints, rot, pos, fps):
         out.append(ind + "{")
         out.append(f"{ind}  OFFSET {off[0]:.5f} {off[1]:.5f} {off[2]:.5f}")
         ch = "Xposition Yposition Zposition " if depth == 0 else ""
-        out.append(f"{ind}  CHANNELS {6 if depth == 0 else 3} {ch}Zrotation Xrotation Yrotation")
+        order = CHANNEL_ORDER.get(j[1:], "ZXY") if j[0] in "LR" and depth else "ZXY"
+        out.append(f"{ind}  CHANNELS {6 if depth == 0 else 3} {ch}{order[0]}rotation {order[1]}rotation {order[2]}rotation")
         for c in children.get(j, []):
             emit(c, depth + 1)
         if end is not None:
@@ -346,7 +519,7 @@ def write_bvh(path, joints, rot, pos, fps):
     for f in range(n):
         vals = list(pos[f])
         for j in order:
-            vals += list(rot[j][f])
+            vals += list(rotw[j][f])
         out.append(" ".join(f"{v:.4f}" for v in vals))
     with open(path, "w", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")
@@ -354,26 +527,57 @@ def write_bvh(path, joints, rot, pos, fps):
 
 def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=False,
             start=0.0, end=0.0, out_fps=0.0, loop=False, foot_lock=False, plus=False, hair=False,
-            parts=None, split=False):
+            parts=None, split=False, hands="off", prop=None, keep_all=False, cloud=False):
     out = out or os.path.splitext(video)[0] + ".bvh"
     cache = video + ".pose.npz"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache)
-        world, img, fps, w = d["world"], d["img"], float(d["fps"]), float(d["w"])
     else:
-        world, img, fps, w = extract(video)
-        np.savez(cache, world=world, img=img, fps=fps, w=w)
+        d = None
+    if d is None or "vis" not in d.files:
+        world, img, fps, w, vis = extract(video)
+        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis)
+    else:
+        world, img, fps, w, vis = d["world"], d["img"], float(d["fps"]), float(d["w"]), d["vis"]
     world, img = smooth(fill_nan(world), sigma), smooth(fill_nan(img), sigma)
     s, e = int(start * fps), int(end * fps) if end > 0 else len(world)
-    world, img = world[s:e], img[s:e]
+    img_all = img
+    world, img, vis = world[s:e], img[s:e], vis[s:e]
     if len(world) < 3:
         sys.exit("Пустой отрезок: проверьте начало/конец.")
     extra, names = None, None
     if plus:
         import human_plus
-        HL, HR, blend, names, _ = human_plus.load_plus(video)
+        HL, HR, blend, names, _ = human_plus.load_plus(video, hands)
         extra = human_plus.prepare(HL, HR, blend, sigma, s, e)
-    joints, rot, pos = build(world, img, w, foot_lock, extra, names, hair)
+        extra["fps"] = fps
+    LAST_FILL.clear()
+    LAST_REPORT["foot_lock"] = None
+    fps0 = fps
+    pm = visibility.masks(vis)
+    gone = [] if keep_all else visibility.absent(pm)
+    if "legL" in gone and "legR" in gone:
+        foot_lock = False
+    joints, rot, pos = build(world, img, w, foot_lock, extra, names, hair, vis, fps)
+    LAST_REPORT["cloud"] = None
+    if cloud:
+        try:
+            import nvidia_pose
+            path = nvidia_pose.travel(nvidia_pose.load(video, img_all, fps, w))[s:e]
+            pos[:, [0, 2]] = smooth(path - path[0], sigma)
+            LAST_REPORT["cloud"] = "ok"
+        except Exception as ex:
+            LAST_REPORT["cloud"] = str(ex)
+    if gone:
+        visibility.drop(joints, rot, gone)
+    soft = {k: visibility.steady(v) for k, v in visibility.masks(vis, 0.4).items()}
+    partial = [] if keep_all else [k for k in soft if k not in gone and not soft[k].all()]
+    visibility.fill_partial(rot, soft, partial, fps, LAST_FILL)
+    LAST_REPORT["absent"], LAST_REPORT["partial"] = list(gone), partial
+    if prop and f"{prop['hand']}Hand" in joints:
+        add_prop(joints, rot, prop, len(pos))
+    else:
+        prop = None
     blend = extra["blend"] if extra else None
     if out_fps and abs(out_fps - fps) > 1e-6:
         t_old = np.arange(len(pos)) / fps
@@ -388,18 +592,38 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
         pos[:, 2] = 0
     if lock_bob:
         pos[:, 1] = pos[:, 1].mean()
+    shift, duration = 0.0, None
     if loop:
         pos[:, [0, 2]] = 0
         rot, pos, ls, le = make_loop(rot, pos, fps)
         blend = blend[ls:le] if blend is not None else None
-    files = export(out, joints, rot, pos, fps, "human", parts, split, blend, names)
+        shift, duration = ls / fps, (le - ls) / fps
+    files = export(out, joints, rot, pos, fps, "human", parts, split, blend, names, prop)
+    LAST_REPORT["fill_file"] = None
+    if not keep_all and visibility.write_fill(files[0] + ".fill.json", LAST_FILL, list(gone), fps0, shift, duration):
+        LAST_REPORT["fill_file"] = files[0] + ".fill.json"
     return files[0], len(pos), fps, files
 
 
-def export(out, joints, rot, pos, fps, kind, keys, split, blend=None, names=None):
+def add_prop(joints, rot, prop, n):
+    """A held object as a bone under the hand (a rigid marker: grip point, length along the fingers)."""
+    s = prop["hand"]
+    sg = 1 if s == "L" else -1
+    hand = f"{s}Hand"
+    joints[hand] = (joints[hand][0], joints[hand][1], None)
+    gx, gy, gz = (c / 100 for c in prop["grip_cm"])
+    length = max(prop["size_cm"]) / 100
+    joints[f"{s}Prop"] = (hand, np.array([sg * gx, gy, gz]), np.array([sg * length * 0.5, 0.0, 0.0]))
+    rot[f"{s}Prop"] = np.zeros((n, 3))
+
+
+def export(out, joints, rot, pos, fps, kind, keys, split, blend=None, names=None, prop=None):
     import json
     import parts as P
     files = []
+    if prop:
+        import props
+        props.write_spec(P.files_for(out, kind, keys, split)[0][0] + ".prop.json", prop, fps)
     for path, ks in P.files_for(out, kind, keys, split):
         j, r = (joints, rot) if ks is None else P.cut(joints, rot, kind, ks)
         write_bvh(path, j, r, pos, fps)
@@ -426,12 +650,32 @@ def main():
     ap.add_argument("--foot-lock", action="store_true", help="derive travel from planted feet: no foot sliding")
     ap.add_argument("--plus", action="store_true", help="enhanced skeleton: fingers, jaw, eyes (+ blendshapes json)")
     ap.add_argument("--hair", action="store_true", help="with --plus: add empty hair bone chains")
+    ap.add_argument("--hands", choices=["off", "smart", "max"], default="off",
+                    help="with --plus: find hands with a separate model on crops around the wrists")
+    ap.add_argument("--keep-all", action="store_true", help="make bones for every part even if it is not in the frame")
+    ap.add_argument("--prop", default=None, help="held object: cup, bottle, phone, book, stick, sword, ball, box, "
+                                                  "a .json with parameters, or a 3D model file (.obj .stl .fbx .glb)")
+    ap.add_argument("--prop-hand", choices=["L", "R"], default=None)
+    ap.add_argument("--prop-size", default=None, help="size in cm: one number or W,H,D")
+    ap.add_argument("--cloud", action="store_true", help="hip travel from the NVIDIA 3D Body Pose cloud API (NVIDIA_API_KEY, NVIDIA_FUNCTION_ID)")
+    ap.add_argument("--format", choices=["bvh", "glb", "bvh+glb"], default="bvh", help="output file format")
     ap.add_argument("--parts", default="", help="comma list: face,hair,torso,armL,handL,armR,handR,legL,legR")
     ap.add_argument("--split", action="store_true", help="with --parts: a separate file for each part")
     a = ap.parse_args()
     out, n, fps, files = convert(a.video, a.output, a.smooth, a.lock_x or a.in_place, a.lock_z or a.in_place,
                                  a.lock_bob, a.start, a.end, a.fps, a.loop, a.foot_lock, a.plus, a.hair,
-                                 [p for p in a.parts.split(",") if p], a.split)
+                                 [p for p in a.parts.split(",") if p], a.split, a.hands,
+                                 props.load_spec(a.prop, a.prop_hand, [float(x) for x in a.prop_size.split(",")] if a.prop_size else None), a.keep_all,
+                                 a.cloud)
+    if a.format != "bvh":
+        import formats
+        files = formats.apply_format(files, a.format)
+    if a.cloud:
+        print("Cloud travel:", "used" if LAST_REPORT["cloud"] == "ok" else "not used, offline estimate kept: " + str(LAST_REPORT["cloud"]))
+    if LAST_REPORT["absent"]:
+        print("Not in the frame, no bones made:", ", ".join(LAST_REPORT["absent"]))
+    if LAST_REPORT["partial"]:
+        print("Seen only part of the time (gaps filled smoothly, see the .fill.json):", ", ".join(LAST_REPORT["partial"]))
     print(f"\nSaved {', '.join(files)}: {n} frames @ {fps:.1f} fps")
 
 

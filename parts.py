@@ -22,11 +22,11 @@ def part_of(kind, key, name):
         if key == "torso":
             return name in ("Hips", "Chest")
         if key.startswith("arm"):
-            return name in (f"{side}Arm", f"{side}ForeArm", f"{side}Hand")
+            return name in (f"{side}Arm", f"{side}ArmRoll", f"{side}ForeArm", f"{side}Hand", f"{side}Prop")
         if key.startswith("hand"):
-            return name == f"{side}Hand" or (name[0] == side and name[1:].rstrip("123") in FINGERS)
+            return name in (f"{side}Hand", f"{side}Prop") or (name[0] == side and name[1:].rstrip("123") in FINGERS)
         if key.startswith("leg"):
-            return name in (f"{side}UpLeg", f"{side}Leg", f"{side}Foot")
+            return name in (f"{side}UpLeg", f"{side}UpLegRoll", f"{side}Leg", f"{side}Foot")
     else:
         side = key[-1] if key[-1] in "LR" else None
         return {
