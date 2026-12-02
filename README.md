@@ -6,6 +6,12 @@ Everything runs offline on your PC: the neural nets are downloaded once, then no
 Видео человека или животного превращается в анимацию скелета (`.bvh`) для Blender.
 Всё работает офлайн: нейросети скачиваются один раз при первом запуске.
 
+![demo: input video and the resulting skeleton](docs/demo.gif)
+
+Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the program wrote
+([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
+Demo clip: stock video 9835653 (Pexels).
+
 ## Run
 
 **exe (Windows):** download `GloSkel-1.0-win64.zip` from Releases, unzip, run `GloSkel.exe`.

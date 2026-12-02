@@ -16,3 +16,5 @@ settings.json
 graphify-out/
 .claude/
 *.zip
+!docs/demo.gif
+!examples/*.bvh
