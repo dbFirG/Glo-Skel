@@ -1,10 +1,9 @@
 # Glo.Skel 1.0
 
+**English** | [Русский](README.ru.md)
+
 Turn a video of a person or an animal into a skeleton animation (`.bvh`) for Blender.
 Everything runs offline on your PC: the neural nets are downloaded once, then no internet is needed.
-
-Видео человека или животного превращается в анимацию скелета (`.bvh`) для Blender.
-Всё работает офлайн: нейросети скачиваются один раз при первом запуске.
 
 ![demo: input video and the resulting skeleton](docs/demo.gif)
 
@@ -14,7 +13,7 @@ Demo clip: stock video 9835653 (Pexels).
 
 ## Run
 
-**exe (Windows):** download `GloSkel-1.0-win64.zip` from Releases, unzip, run `GloSkel.exe`.
+**exe (Windows):** download `GloSkel-1.0-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
 
 **From source** (Python 3.10+):
 
@@ -34,6 +33,15 @@ Then in Blender: File > Import > Motion Capture (.bvh).
 - Pick body parts: the face, a hand, a leg, the tail and so on, in one file or one file per part.
 - Seamless loop, no foot sliding, treadmill (in place) mode, smoothing, trimming, output FPS.
 - Interface in Russian, English and Chinese, five colour themes.
+
+## Limits
+
+- The points come from a flat picture, so depth and turns around the body are approximate.
+- Works best when the whole body is in the frame and not too small.
+- Fingers are found only when the hands are big enough in the frame.
+- Animals: side view only, four legs.
+- No GPU needed, everything runs on the CPU, so the first pass over a long video takes minutes
+  (the result is cached next to the video, changing settings afterwards is instant).
 
 ## Command line
 
