@@ -5,7 +5,7 @@
 Turn a video of a person or an animal into a skeleton animation (`.bvh`) for Blender.
 Everything runs offline on your PC: the neural nets are downloaded once, then no internet is needed.
 
-![demo: input video and the resulting skeleton](docs/demo.gif)
+![demo: input video and the resulting skeleton](docs/demo_en.gif)
 
 Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the program wrote
 ([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
