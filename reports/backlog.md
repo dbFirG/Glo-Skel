@@ -4,7 +4,7 @@
 
 ## Публикация
 - [x] Источник демо-ролика 9835653 указан владельцем проекта (https://www.pexels.com/video/9835653/) и добавлен в README. Лицензию Pexels на странице ролика я сам не открывал.
-- [ ] Загрузить docs/social-preview.png в Settings → Social preview (только вручную).
+- [x] docs/social-preview.png загружена в Settings → Social preview (со слов владельца проекта).
 - [x] Файл `LICENSE` (MIT).
 - [x] Описание и теги репозитория (картинка для превью ссылки сделана, загрузить вручную).
 - [x] Вторая гифка «skeleton_only» из танца: в `docs/` и в обоих README.
