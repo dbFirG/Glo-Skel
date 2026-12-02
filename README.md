@@ -9,7 +9,11 @@ Everything runs offline on your PC: the neural nets are downloaded once, then no
 
 Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the program wrote
 ([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
-Demo clip: stock video 9835653 (Pexels).
+Demo clip: stock video 9835653.
+
+A second example, a dance clip, shown as the skeleton only (front and side view):
+
+![second demo: skeleton, front and side view](docs/demo2_en.gif)
 
 ## Run
 
