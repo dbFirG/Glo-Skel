@@ -1,11 +1,11 @@
-# Glo.Skel 1.1
+# Glo.Skel 1.2
 
 [English](README.md) | **Русский**
 
 Превращает видео человека или животного в анимацию скелета (`.bvh`) для Blender.
 Всё работает офлайн на вашем компьютере: нейросети скачиваются один раз, дальше интернет не нужен.
 
-**[Скачать для Windows: GloSkel-1.1-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.1/GloSkel-1.1-win64.zip)** (распакуйте и запустите `GloSkel.exe`). Все версии: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+**[Скачать для Windows: GloSkel-1.2-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.2/GloSkel-1.2-win64.zip)** (распакуйте и запустите `GloSkel.exe`). Все версии: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
 
 ![демо: исходное видео и получившийся скелет](docs/demo_ru.gif)
 
@@ -21,11 +21,11 @@
 
 ![второе демо: скелет, вид спереди и сбоку](docs/demo2_ru.gif)
 
-Скоро в 1.2 (уже в исходниках): [видео сравнения 1.1 и 1.2](docs/compare_v11_v12_dance1.mp4) на танцевальном клипе, скелет поверх видео и обе кисти крупно.
+Что нового в 1.2: выбор человека в кадре, режим точности, 22 лёгкие анимации (моргание, речь, дыхание...) и свои, поза с фото, чистый скелет с полноценными анимациями, лучше пальцы и кулаки, продолжение шага при пропаже ног. [Видео сравнения 1.1 и 1.2](docs/compare_v11_v12_dance1.mp4) на танцевальном клипе. Подробности: [reports/v1.2.md](reports/v1.2.md).
 
 ## Запуск
 
-**exe (Windows):** скачайте `GloSkel-1.1-win64.zip` из [Releases](https://github.com/dbFirG/Glo-Skel/releases), распакуйте и запустите `GloSkel.exe`.
+**exe (Windows):** скачайте `GloSkel-1.2-win64.zip` из [Releases](https://github.com/dbFirG/Glo-Skel/releases), распакуйте и запустите `GloSkel.exe`.
 
 **Из исходников** (Python 3.10+):
 

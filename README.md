@@ -1,11 +1,11 @@
-# Glo.Skel 1.1
+# Glo.Skel 1.2
 
 **English** | [Русский](README.ru.md)
 
 Turn a video of a person or an animal into a skeleton animation (`.bvh`) for Blender.
 Everything runs offline on your PC: the neural nets are downloaded once, then no internet is needed.
 
-**[Download for Windows: GloSkel-1.1-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.1/GloSkel-1.1-win64.zip)** (unzip, run `GloSkel.exe`). All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+**[Download for Windows: GloSkel-1.2-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.2/GloSkel-1.2-win64.zip)** (unzip, run `GloSkel.exe`). All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
 
 ![demo: input video and the resulting skeleton](docs/demo_en.gif)
 
@@ -21,11 +21,11 @@ A second example, a dance clip, shown as the skeleton only (front and side view)
 
 ![second demo: skeleton, front and side view](docs/demo2_en.gif)
 
-Coming in 1.2 (already in the source code): [video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip, the skeleton over the video and both hands close up (labels in Russian).
+What is new in 1.2: pick the person in the frame, a precise mode, 22 light animations (blink, talk, breath...) with your own ones, pose from a photo, a clean skeleton with full-body animations, better fingers and fists, step continuation when legs leave the frame. [Video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip (labels in Russian). Details: [reports/v1.2.md](reports/v1.2.md).
 
 ## Run
 
-**exe (Windows):** download `GloSkel-1.1-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
+**exe (Windows):** download `GloSkel-1.2-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
 
 **From source** (Python 3.10+):
 
