@@ -1,88 +1,96 @@
 # Glo.Skel 1.2
 
-**English** | [Русский](README.ru.md)
+**Русский** | [English](README.en.md)
 
-Turn a video of a person or an animal into a skeleton animation (`.bvh`) for Blender.
-Everything runs offline on your PC: the neural nets are downloaded once, then no internet is needed.
+Превращает видео человека или животного в анимацию скелета (`.bvh`) для Blender.
+Всё работает офлайн на вашем компьютере: нейросети скачиваются один раз, дальше интернет не нужен.
 
-**[Download for Windows: GloSkel-1.2-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.2/GloSkel-1.2-win64.zip)** (unzip, run `GloSkel.exe`). All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+## Где скачать
 
-![demo: input video and the resulting skeleton](docs/demo_en.gif)
+1. Откройте страницу релиза: **[Скачать Glo.Skel 1.2 для Windows (GloSkel-1.2-win64.zip, около 290 МБ)](https://github.com/dbFirG/Glo-Skel/releases/download/v1.2/GloSkel-1.2-win64.zip)**. Все версии: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+2. Распакуйте архив в любую папку.
+3. Запустите `GloSkel.exe`. Python ставить не нужно, нейросети уже лежат в папке `models`.
+4. Если Windows показывает предупреждение «Windows защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в любом случае» (программа не подписана сертификатом).
+5. Выберите видео или фото (Enter на строке «Видео»), нажмите «Запуск». Готовый `.bvh` откроется в Blender: File > Import > Motion Capture (.bvh).
 
-Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the program wrote
-([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
-Demo clip: [stock video 9835653 on Pexels](https://www.pexels.com/video/9835653/).
+Нужен Windows 10 или 11, 64 бита, около 1 ГБ свободного места; видеокарта не обязательна. Из исходников запускается тоже, см. раздел «Запуск».
 
-Dance clip: video, Glo.Skel 1.1 and Glo.Skel 1.2 side by side ([mp4](docs/compare_v11_v12_dance1.mp4), labels in Russian):
+![демо: исходное видео и получившийся скелет](docs/demo_ru.gif)
 
-![video, 1.1 and 1.2 skeleton, both hands close up](docs/compare_v11_v12_dance1.gif)
+Слева исходный клип. Справа скелет, нарисованный прямо по файлу `.bvh`, который записала программа
+([examples/runner_in_place.bvh](examples/runner_in_place.bvh), примеры вызовов в [examples/](examples/README.md)).
+Клип для демо: [стоковое видео 9835653 на Pexels](https://www.pexels.com/video/9835653/).
 
-What is new in 1.2: pick the person in the frame, a precise mode, 22 light animations (blink, talk, breath...) with your own ones, pose from a photo, a clean skeleton with full-body animations, better fingers and fists, step continuation when legs leave the frame. [Video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip. Details: [reports/v1.2.md](reports/v1.2.md).
+Танцевальный клип: видео, Glo.Skel 1.1 и Glo.Skel 1.2 рядом ([mp4](docs/compare_v11_v12_dance1.mp4)):
 
-## Run
+![видео, скелет 1.1 и 1.2, обе кисти крупно](docs/compare_v11_v12_dance1.gif)
 
-**exe (Windows):** download `GloSkel-1.2-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
+Что нового в 1.2: выбор человека в кадре, режим точности, 22 лёгкие анимации (моргание, речь, дыхание...) и свои, поза с фото, чистый скелет с полноценными анимациями, лучше пальцы и кулаки, продолжение шага при пропаже ног. [Видео сравнения 1.1 и 1.2](docs/compare_v11_v12_dance1.mp4) на танцевальном клипе. Подробности: [reports/v1.2.md](reports/v1.2.md).
 
-**From source** (Python 3.10+):
+## Запуск
+
+**exe (Windows):** скачайте `GloSkel-1.2-win64.zip` из [Releases](https://github.com/dbFirG/Glo-Skel/releases), распакуйте и запустите `GloSkel.exe`.
+
+**Из исходников** (Python 3.10+):
 
 ```
 pip install -r requirements.txt
 python tui.py
 ```
 
-On every start the program checks the models in `models/` and downloads the missing ones (about 113 MB in total).
-Put videos next to the program or pick any file with Enter on the "Video" row.
-Then in Blender: File > Import > Motion Capture (.bvh).
+При каждом запуске программа проверяет модели в папке `models/` и докачивает недостающие (всего около 113 МБ).
+Положите видео рядом с программой или выберите любой файл, нажав Enter на строке «Видео».
+Дальше в Blender: File > Import > Motion Capture (.bvh).
 
-## What it does
+## Что умеет
 
-- Only what is in the frame: if the legs (or an arm, or the head) are cut off or hidden, no bones are made for them (`--keep-all` turns this off); a part that disappears for a while is filled in from the frames before and after (a smooth curve for short gaps, an easing to the rest pose for long ones, never beyond what that joint really did in the video), and a `.fill.json` next to the `.bvh` lists which stretches were filled in.
-- Human: basic skeleton (body, arms, legs) or full (+ fingers, jaw, eyes, face blendshapes as JSON, optional hair bones).
-- Animal: four-legged skeleton from a side view.
-- Hands: an optional second model looks for each hand on a crop around the wrist and retries with sharpening and zoom on fast or blurry frames (`--hands smart`).
-- Pick body parts: the face, a hand, a leg, the tail and so on, in one file or one file per part.
-- Seamless loop, no foot sliding, treadmill (in place) mode, smoothing, trimming, output FPS.
-- Interface in Russian, English and Chinese, five colour themes.
+- Только то, что в кадре: если ноги (или рука, или голова) обрезаны или скрыты, костей для них не создаётся (`--keep-all` отключает); часть, видимая лишь часть времени, пока её не видно, достраивается по кадрам до и после (плавной кривой при коротких пропажах, плавным возвратом в покой при долгих, не выходя за то, что этот сустав на самом деле делал в видео), а файл `.fill.json` рядом с `.bvh` показывает, какие участки достроены.
+- Человек: базовый скелет (тело, руки, ноги) или полный (+ пальцы, челюсть, глаза, мимика в виде JSON, по желанию кости волос).
+- Животное: четвероногий скелет по видео сбоку.
+- Кисти: по желанию вторая модель ищет каждую кисть на обрезке вокруг запястья и на быстрых и размытых кадрах пробует ещё раз с повышением резкости и приближением (`--hands smart`).
+- Выбор частей тела: лицо, рука, нога, хвост и так далее, одним файлом или по файлу на часть.
+- Бесшовный цикл, без скольжения ног, режим «на месте» (беговая дорожка), сглаживание, обрезка, частота кадров.
+- Интерфейс на русском, английском и китайском, пять цветовых тем.
 
-## Put it on your own character
+## Анимация на своего персонажа
 
-`blender/apply_bvh_to_model.py` applies the `.bvh` to a ready-made model in Blender (Mixamo, VRM, Rigify-style, MMD):
-open it in the Scripting workspace, select the model's armature, press Run and pick the `.bvh` in the window.
-It aims the arms, legs and fingers the same way as the source, so T-pose and A-pose models both work.
-Details: [blender/README.md](blender/README.md).
+`blender/apply_bvh_to_model.py` накладывает `.bvh` на готовую модель в Blender (Mixamo, VRM, в стиле Rigify, MMD):
+откройте его в рабочем пространстве Scripting, выделите арматуру модели, нажмите Run и выберите `.bvh` в окне.
+Руки, ноги и пальцы направляются так же, как у исходника, поэтому подходят и модели в T-позе, и в A-позе.
+Подробности: [blender/README.ru.md](blender/README.ru.md).
 
-## Mixing videos and the face
+## Смешивание видео и лицо
 
-`face2bvh.py` (menu: "Face only") records a face close-up; `apply_bvh_to_model.py --src body.bvh:body,hands --src face.bvh:face` puts the body of one video and the face of another on one model and keys the model's face shape keys. See [blender/README.md](blender/README.md).
+`face2bvh.py` (меню: «Только лицо») записывает крупный план лица; `apply_bvh_to_model.py --src body.bvh:body,hands --src face.bvh:face` кладёт тело из одного видео и лицо из другого на одну модель и расставляет ключи на шейпкеях лица. Подробности: [blender/README.ru.md](blender/README.ru.md).
 
-## Character build (sections)
+## Сборка персонажа (разделы)
 
-Menu item "Character build": pick a separate video for the face, the body and the fingers, press Build. You get one file per section and `character.glo.json`; `apply_bvh_to_model.py -- --project character.glo.json` puts them all on one model (body first, the face last so the head follows the face video).
+Пункт меню «Сборка персонажа»: для лица, тела и пальцев выбираете отдельные видео и жмёте «Собрать». Получаете файл на раздел и `character.glo.json`; `apply_bvh_to_model.py -- --project character.glo.json` кладёт всё на одну модель (сначала тело, лицо последним, чтобы голова повторяла видео с лицом).
 
-## Optional: NVIDIA cloud for depth (your own key)
+## По желанию: облако NVIDIA для глубины (свой ключ)
 
-Settings → "Depth and travel". Paste your own API key from build.nvidia.com; it is kept only in `settings.json` on your computer. Then the hip travel (forward/back and sideways) comes from NVIDIA's 3D Body Pose service; everything else stays local. **The video is sent to NVIDIA servers**, it needs `ffmpeg`, and with no key or on any error the offline estimate is used. CLI: `--cloud` with `NVIDIA_API_KEY`.
+Настройки → «Глубина и ход». Вставьте свой ключ API с build.nvidia.com; он хранится только в `settings.json` на вашем компьютере. Тогда ход таза (вперёд-назад и вбок) берётся из сервиса NVIDIA 3D Body Pose, всё остальное остаётся локальным. **Видео отправляется на серверы NVIDIA**, нужен `ffmpeg`, а без ключа или при любой ошибке работает офлайн-расчёт. В командной строке: `--cloud` и переменные `NVIDIA_API_KEY`.
 
-The same settings page has a button that plays a short video tutorial (`help/nvidia_tutorial.mp4`) on getting the key.
+На той же странице настроек есть кнопка, которая запускает короткое видео-инструкцию (`help/nvidia_tutorial.mp4`) о получении ключа.
 
-## File format
+## Формат файла
 
-Menu item "File format" or `--format bvh|glb|bvh+glb`. GLB (glTF) opens in Blender, Godot, Unity and Unreal; it carries the skeleton and the animation. For retargeting onto your own model use the BVH.
+Пункт меню «Формат файла» или `--format bvh|glb|bvh+glb`. GLB (glTF) открывается в Blender, Godot, Unity и Unreal, внутри скелет и анимация. Для переноса на свою модель берите BVH.
 
-## A held object
+## Предмет в руке
 
-`--prop cup|bottle|phone|book|stick|sword|ball|box|file` (or the menu page "Prop in hand") puts a marker bone in the hand and writes a `.prop.json`; the Blender script creates the object (a preset, your parameters or your own 3D model) and attaches it to the hand. See [blender/README.md](blender/README.md).
+`--prop cup|bottle|phone|book|stick|sword|ball|box|файл` (или страница меню «Предмет в руке») добавляет кость-маркер в кисть и записывает `.prop.json`; скрипт Blender создаёт предмет (шаблон, ваши параметры или ваша 3D-модель) и крепит к кисти. Подробности: [blender/README.ru.md](blender/README.ru.md).
 
-## Limits
+## Ограничения
 
-- The points come from a flat picture, so depth and turns around the body are approximate.
-- Works best when the whole body is in the frame and not too small.
-- Fingers are found only when the hands are big enough in the frame.
-- Animals: side view only, four legs.
-- No GPU needed, everything runs on the CPU, so the first pass over a long video takes minutes
-  (the result is cached next to the video, changing settings afterwards is instant).
+- Точки берутся с плоской картинки, поэтому глубина и повороты вокруг тела оцениваются приблизительно.
+- Лучше всего работает, когда тело видно целиком и не слишком мелко.
+- Пальцы находятся только тогда, когда руки достаточно крупно в кадре.
+- Животные: только вид сбоку и четыре ноги.
+- Видеокарта не нужна, всё считается на процессоре, поэтому первый проход по длинному видео занимает минуты
+  (результат запоминается рядом с видео, смена настроек после этого проходит мгновенно).
 
-## Command line
+## Командная строка
 
 ```
 python video2bvh.py video.mp4 out.bvh --plus --loop --foot-lock
@@ -90,14 +98,14 @@ python animal2bvh.py dog.mp4 out.bvh --loop
 python tui.py --version
 ```
 
-## Models
+## Модели
 
-| File | Source |
+| Файл | Источник |
 |---|---|
 | `pose_landmarker_heavy.task` | MediaPipe (Google) |
 | `holistic_landmarker.task` | MediaPipe (Google) |
 | `efficientdet_lite0.tflite` | MediaPipe (Google) |
-| `hand_landmarker.task` | MediaPipe (Google), finds hands on crops around the wrists |
-| `rtm_animal_fp16.onnx` | RTMPose AP10K, Apache-2.0, via Hugging Face (mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO) |
+| `hand_landmarker.task` | MediaPipe (Google), ищет кисти на обрезках вокруг запястий |
+| `rtm_animal_fp16.onnx` | RTMPose AP10K, Apache-2.0, через Hugging Face (mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO) |
 
 Telegram: https://t.me/GloSkel
