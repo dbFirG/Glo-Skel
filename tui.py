@@ -39,12 +39,11 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import animal2bvh
 import face2bvh
 import formats
+import animations
 import models
 import nvidia_pose
 import parts as P
 import props
-import splash
-import overlay
 import video2bvh
 from paths import APP_DIR as HERE, VERSION
 
@@ -57,9 +56,39 @@ SPIN = "|/-\\"
 FPS = [0, 24, 25, 30, 60]
 
 EN = {
+    'Чистый скелет (без видео: только анимации)': 'Clean skeleton (no video: animations only)',
+    'Строю чистый скелет с выбранными анимациями': 'Building a clean skeleton with the chosen animations',
+    'не нужно: чистый скелет': 'not needed: clean skeleton',
+    'фото: скопировать позу': 'photo: copy the pose',
+    'Видео и фото': 'Video and photo',
+    'Фото поддерживаются только для человека.': 'Photos work for people only.',
+    'Тело': 'Body',
+    'Голова': 'Head',
+    'Лицо': 'Face',
+    'Свои': 'Yours',
+    'Действия': 'Actions',
+    'анимации': 'animations',
+    'Анимации': 'Animations',
+    'включено: {n}': 'on: {n}',
+    'Enter или D: открыть окно': 'Enter or D: open the window',
+    'Сила': 'Strength',
+    'Выключить все': 'Turn all off',
+    'Папка своих анимаций': 'Folder of your animations',
+    'Создать свою (шаблон)': 'Create your own (template)',
+    'своя': 'yours',
+    'Бог анимаций': 'Animation god',
+    'вкл/выкл': 'on/off',
+    'сила': 'strength',
+    'настройки': 'settings',
+    'Создан шаблон: {p}': 'Template created: {p}',
+    'Сила: множитель всех включённых анимаций (0,0-2,0). ◄ ► меняют.': 'Strength: multiplier of all enabled animations (0.0-2.0). ◄ ► change it.',
+    'Выключить все анимации.': 'Turn all animations off.',
+    'Свои анимации: положите в папку файлы .json (колебания суставов, лицо) или .bvh (повторяется поверх движения).': 'Your animations: put .json files (joint oscillations, face) or .bvh files (looped on top of the motion) into the folder.',
+    'Создать в папке пример своей анимации .json, открыть можно в блокноте.': 'Create an example .json animation in the folder; open it in Notepad.',
+    'Анимации: бог анимаций с кучей лёгких анимаций (дыхание, кивки, зевота…) и своими. Enter или D открывает окно.': 'Animations: the animation god window with many light animations (breathing, nods, yawn...) and your own. Enter or D opens it.',
     'Недавно': 'Recent',
-    'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': 'Videos from the program folder. ◄ ► to browse, Enter: pick any file.',
-    'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.': 'What is in the frame: a human (basic, or with fingers and face), an animal, or a face only.',
+    'Видео или фото из папки программы. ◄ ► листать, Enter: выбрать любой файл. Фото даёт позу (кости с картинки).': 'Videos from the program folder. ◄ ► to browse, Enter: pick any file.',
+    'Что в кадре: человек (базовый или с пальцами и лицом), животное, только лицо или чистый скелет без видео (он играет анимации из окна «Бог анимаций», длина в строке «Конец»).': 'What is in the frame: a human (basic, or with fingers and face), an animal, or a face only.',
     '«На месте» для бега на месте и циклов; «с перемещением» как в видео.': '"In place" for running on the spot and loops; "with travel" as in the video.',
     'Подпрыгивание: оставить естественное покачивание таза или убрать.': 'Bounce: keep the natural sway of the hips or remove it.',
     'Бесшовный цикл: анимация без шва, годится для бега на месте.': 'Seamless loop: an animation without a seam, good for running in place.',
@@ -74,6 +103,18 @@ EN = {
     'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.': 'Held object: a cup, a sword or your own model. Enter opens the page.',
     'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.': 'Character build: face, body and fingers from different videos. Enter opens the page.',
     'Формат файла: BVH, GLB (glTF) или оба.': 'File format: BVH, GLB (glTF) or both.',
+    'Человек в кадре': 'Person in frame',
+    'Точность': 'Precision',
+    'высокая (два прохода, дольше)': 'high (two passes, slower)',
+    'обычная': 'normal',
+    'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.': 'Precision: high averages the frame and its mirror image, the pose is cleaner and bones steadier, but pose search takes about twice as long.',
+    'авто (самый крупный)': 'auto (the biggest)',
+    '№ {n} слева направо': 'No. {n} from the left',
+    'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.': 'Person in frame: with several people pick whom to follow. Enter shows a frame with numbers.',
+    'Ищу людей в кадре…': 'Looking for people in the frame…',
+    'Людей в кадре: {n}. Номера слева направо, зелёный: кого ведём.': 'People in frame: {n}. Numbered from the left, green: the one we follow.',
+    'В кадре людей: {n}. Выбран: {w}.': 'People in frame: {n}. Chosen: {w}.',
+    'самый крупный': 'the biggest',
     'Запустить конвертацию выбранного видео (клавиша R).': 'Start converting the selected video (key R).',
     'Открыть папку программы с результатами.': 'Open the program folder with the results.',
     'Удалить кэш поз (повторный запуск станет дольше).': 'Delete the pose cache (the next run will take longer).',
@@ -269,9 +310,21 @@ EN = {
     'Тема': 'Theme',
 }
 ZH = {
+    'Чистый скелет (без видео: только анимации)': '干净骨架（无需视频：仅动画）',
+    'Строю чистый скелет с выбранными анимациями': '正在用所选动画生成干净骨架',
+    'не нужно: чистый скелет': '不需要：干净骨架',
+    'фото: скопировать позу': '照片：复制姿势',
+    'Видео и фото': '视频和照片',
+    'Фото поддерживаются только для человека.': '照片仅支持人物。',
+    'Тело': '身体',
+    'Голова': '头部',
+    'Лицо': '脸部',
+    'Свои': '自定义',
+    'Действия': '操作',
+    'анимации': '动画',
     'Недавно': '最近',
-    'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': '程序文件夹中的视频。◄ ► 浏览，回车选择任意文件。',
-    'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.': '画面内容：人物（基础或含手指和面部）、动物或仅面部。',
+    'Видео или фото из папки программы. ◄ ► листать, Enter: выбрать любой файл. Фото даёт позу (кости с картинки).': '程序文件夹中的视频或照片。用 ◄ ► 浏览，Enter 选择任意文件。照片会得到姿势（从图片提取骨骼）。',
+    'Что в кадре: человек (базовый или с пальцами и лицом), животное, только лицо или чистый скелет без видео (он играет анимации из окна «Бог анимаций», длина в строке «Конец»).': '画面内容：人物（基础或含手指和面部）、动物或仅面部。',
     '«На месте» для бега на месте и циклов; «с перемещением» как в видео.': '“原地”用于原地跑和循环；“带位移”与视频一致。',
     'Подпрыгивание: оставить естественное покачивание таза или убрать.': '起伏：保留骨盆的自然晃动或去除。',
     'Бесшовный цикл: анимация без шва, годится для бега на месте.': '无缝循环：没有接缝的动画，适合原地跑。',
@@ -286,6 +339,18 @@ ZH = {
     'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.': '手持物：杯子、剑或自己的模型，回车打开页面。',
     'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.': '角色组装：来自不同视频的脸、身体和手指，回车打开页面。',
     'Формат файла: BVH, GLB (glTF) или оба.': '文件格式：BVH、GLB (glTF) 或两者。',
+    'Человек в кадре': '画面中的人物',
+    'Точность': '精度',
+    'высокая (два прохода, дольше)': '高（两遍，较慢）',
+    'обычная': '普通',
+    'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.': '精度：高精度会对画面及其镜像取平均，姿态更干净、骨骼更稳，但姿态检测约慢一倍。',
+    'авто (самый крупный)': '自动（最大的）',
+    '№ {n} слева направо': '从左数第 {n} 位',
+    'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.': '画面中的人物：有多人时选择跟随谁。按 Enter 显示带编号的画面。',
+    'Ищу людей в кадре…': '正在查找画面中的人物…',
+    'Людей в кадре: {n}. Номера слева направо, зелёный: кого ведём.': '画面中有 {n} 人。从左到右编号，绿色为跟随对象。',
+    'В кадре людей: {n}. Выбран: {w}.': '画面中有 {n} 人。已选择：{w}。',
+    'самый крупный': '最大的',
     'Запустить конвертацию выбранного видео (клавиша R).': '开始转换所选视频（R 键）。',
     'Открыть папку программы с результатами.': '打开存放结果的程序文件夹。',
     'Удалить кэш поз (повторный запуск станет дольше).': '删除姿态缓存（下次运行会更慢）。',
@@ -488,7 +553,7 @@ THEMES = [
 ACCENT = ACCENT2 = OK = BAD = WARN = PINK = HL = ""
 
 cfg = {"lang": None, "theme": "neon", "nv_on": False, "nv_key": "", "nv_func": "", "last": {}}
-LAST_KEYS = ["loop", "foot", "hands", "who", "move", "bob", "sigma", "fps", "split", "fmt", "parts"]
+LAST_KEYS = ["loop", "foot", "hands", "who", "move", "bob", "sigma", "fps", "split", "fmt", "parts", "person", "hq", "anims", "anim_k"]
 
 RU_LANGS = {"ru", "be", "uk", "kk"}
 RU_SURE = {"RU", "BY", "UA", "KZ"}
@@ -580,17 +645,22 @@ WHO = ["Человек: базовый (тело, руки, ноги)",
        "Человек: улучшенный (+ пальцы, челюсть, глаза)",
        "Человек: улучшенный + кости волос",
        "Животное (4 лапы, вид сбоку)",
-       "Только лицо (говорящая голова, плеч не нужно)"]
+       "Только лицо (говорящая голова, плеч не нужно)",
+       "Чистый скелет (без видео: только анимации)"]
 st = {"loop": False, "foot": False, "hands": 1, "who": 0, "vid": 0, "move": 1, "bob": True, "sigma": 1.5, "fps": 3,
       "start": 0.0, "end": 0.0, "batch": False, "msg": None, "kind": "info",
-      "busy": False, "t0": 0.0, "log": [], "fmt": 0, "page": "main", "split": False,
+      "busy": False, "t0": 0.0, "log": [], "fmt": 0, "person": 0, "hq": False, "anims": [], "anim_k": 1.0, "page": "main", "split": False,
       "parts": {"human": [], "animal": []}}
 PARTS_ROW = 12
 PROP_ROW = 13
 BUILD_ROW = 14
-FORMAT_ROW = 15
-RUN, OPEN, CLEAR, SETTINGS, SUPPORT, QUIT = 16, 17, 18, 19, 20, 21
-N_ITEMS = 22
+PERSON_ROW = 15
+PRECISE_ROW = 16
+ANIM_ROW = 17
+FORMAT_ROW = 18
+RUN, OPEN, CLEAR, SETTINGS, SUPPORT, QUIT = 19, 20, 21, 22, 23, 24
+N_ITEMS = 25
+MAX_PERSON = 4
 FORMAT_TEXT = ["BVH (Blender, Maya, Unity)", "GLB / glTF (Blender, Godot, Unity, Unreal)", "оба: BVH и GLB"]
 BUILD_KEYS = ["face", "body", "hands"]
 BUILD_TITLES = {"face": "Лицо (крупный план: голова, мимика)", "body": "Тело (корпус, руки, ноги)",
@@ -638,7 +708,7 @@ def banner():
 
 def videos():
     v = []
-    for e in ("mp4", "mov", "avi", "mkv", "webm"):
+    for e in ("mp4", "mov", "avi", "mkv", "webm", "jpg", "jpeg", "png", "webp", "bmp"):
         v += glob.glob(os.path.join(HERE, f"*.{e}"))
     return sorted(v)
 
@@ -709,13 +779,23 @@ def hands_value():
     return t
 
 
+def person_value():
+    if not st["person"]:
+        return Text(tr("авто (самый крупный)"))
+    return Text(tf("№ {n} слева направо", n=st["person"]), style=ACCENT2)
+
+
 def settings(vids):
     name = os.path.basename(vids[st["vid"]]) if vids else tr("(нет видео в папке)")
     cached = vids and os.path.exists(vids[st["vid"]] + ".pose.npz")
     fps = FPS[st["fps"]]
     vid = Text(name[:38] + ("…" if len(name) > 38 else ""))
-    if st["batch"]:
+    if st["who"] == 5:
+        vid = Text(tr("не нужно: чистый скелет"), style="dim")
+    elif st["batch"]:
         vid.append("  " + tr("(пакет)"), style="dim")
+    elif vids and video2bvh.is_photo(vids[st["vid"]]):
+        vid.append("  " + tr("фото: скопировать позу"), style=ACCENT2)
     elif cached:
         vid.append("  " + tr("√ поза в кэше"), style=OK)
     return [
@@ -734,6 +814,9 @@ def settings(vids):
         ("♦", "Части тела", parts_summary()),
         ("♣", "Предмет в руке", prop_summary()),
         ("▦", "Сборка персонажа", build_summary()),
+        ("☺", "Человек в кадре", person_value()),
+        ("◎", "Точность", toggle(st["hq"], "высокая (два прохода, дольше)", "обычная")),
+        ("✿", "Анимации", anim_summary()),
         ("◊", "Формат файла", Text(tr(FORMAT_TEXT[st["fmt"]]), style=ACCENT2 if st["fmt"] else "")),
     ]
 
@@ -776,56 +859,8 @@ def actions_panel(sel):
     return Panel(t, box=box.ROUNDED, border_style=ACCENT2, padding=(0, 1), width=WIDTH)
 
 
-HINTS = ['Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.', 'Что в кадре: человек (базовый или с пальцами и лицом), животное или только лицо.', '«На месте» для бега на месте и циклов; «с перемещением» как в видео.', 'Подпрыгивание: оставить естественное покачивание таза или убрать.', 'Бесшовный цикл: анимация без шва, годится для бега на месте.', 'Без скольжения ног: ход считается от опорных ног.', 'Сглаживание: больше значит плавнее, но теряются резкие движения.', 'FPS анимации: как в видео или 24, 25, 30, 60.', 'Начало отрезка, сек. ◄ ► шаг 0,5.', 'Конец отрезка, сек. 0 значит до конца видео.', 'Обработать подряд все видео из папки программы.', 'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.', 'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.', 'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.', 'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.', 'Формат файла: BVH, GLB (glTF) или оба.', 'Запустить конвертацию выбранного видео (клавиша R).', 'Открыть папку программы с результатами.', 'Удалить кэш поз (повторный запуск станет дольше).', 'Язык, тема, облако NVIDIA и видео-инструкция.', 'Наш Телеграм-канал.', 'Выход (клавиша Q).']
-GROUPS = {0: 'Источник', 2: 'Движение и вид', 7: 'Время и частота', 11: 'Дополнительно', 15: 'Вывод'}
-
-
-_img_cache = {}
-OV = {"o": None}
-
-
-def picture_lines(cols, rows):
-    """The picture as terminal cells. Only the half blocks every console font has are used: each cell holds
-    2x2 pixels and shows them as a top/bottom or a left/right split, whichever is closer."""
-    path = os.path.join(HERE, "help", "status.jpg")
-    key = (cols, rows)
-    if key in _img_cache:
-        return _img_cache[key]
-    lines = []
-    try:
-        import numpy as np
-        from PIL import Image, ImageEnhance, ImageFilter
-        im = Image.open(path).convert("RGB")
-        W, H = cols * 2, rows * 2
-        want = cols / (2.0 * rows)
-        if im.width / im.height > want:
-            nw = int(im.height * want)
-            x0 = (im.width - nw) // 2
-            im = im.crop((x0, 0, x0 + nw, im.height))
-        else:
-            nh = int(im.width / want)
-            y0 = int((im.height - nh) * 0.5)
-            im = im.crop((0, y0, im.width, y0 + nh))
-        im = im.resize((W, H), Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.0, 50, 2))
-        im = ImageEnhance.Brightness(im).enhance(1.1)
-        a = np.asarray(im, float).reshape(rows, 2, cols, 2, 3).transpose(0, 2, 1, 3, 4).reshape(rows, cols, 4, 3)
-        tl, tr, bl, br = (a[:, :, i] for i in range(4))
-        top, bot, lef, rig = (tl + tr) / 2, (bl + br) / 2, (tl + bl) / 2, (tr + br) / 2
-        err_h = ((tl - top) ** 2 + (tr - top) ** 2 + (bl - bot) ** 2 + (br - bot) ** 2).sum(-1)
-        err_v = ((tl - lef) ** 2 + (bl - lef) ** 2 + (tr - rig) ** 2 + (br - rig) ** 2).sum(-1)
-        hexc = lambda c: "#%02x%02x%02x" % (int(c[0]), int(c[1]), int(c[2]))
-        for r in range(rows):
-            t = Text(no_wrap=True)
-            for c in range(cols):
-                if err_h[r, c] <= err_v[r, c]:
-                    t.append("▀", style=f"{hexc(top[r, c])} on {hexc(bot[r, c])}")
-                else:
-                    t.append("▌", style=f"{hexc(lef[r, c])} on {hexc(rig[r, c])}")
-            lines.append(t)
-    except Exception:
-        lines = []
-    _img_cache[key] = lines
-    return lines
+HINTS = ['Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.', 'Что в кадре: человек (базовый или с пальцами и лицом), животное, только лицо или чистый скелет без видео (он играет анимации из окна «Бог анимаций», длина в строке «Конец»).', '«На месте» для бега на месте и циклов; «с перемещением» как в видео.', 'Подпрыгивание: оставить естественное покачивание таза или убрать.', 'Бесшовный цикл: анимация без шва, годится для бега на месте.', 'Без скольжения ног: ход считается от опорных ног.', 'Сглаживание: больше значит плавнее, но теряются резкие движения.', 'FPS анимации: как в видео или 24, 25, 30, 60.', 'Начало отрезка, сек. ◄ ► шаг 0,5.', 'Конец отрезка, сек. 0 значит до конца видео.', 'Обработать подряд все видео из папки программы.', 'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.', 'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.', 'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.', 'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.', 'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.', 'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.', 'Анимации: бог анимаций с кучей лёгких анимаций (дыхание, кивки, зевота…) и своими. Enter или D открывает окно.', 'Формат файла: BVH, GLB (glTF) или оба.', 'Запустить конвертацию выбранного видео (клавиша R).', 'Открыть папку программы с результатами.', 'Удалить кэш поз (повторный запуск станет дольше).', 'Язык, тема, облако NVIDIA и видео-инструкция.', 'Наш Телеграм-канал.', 'Выход (клавиша Q).']
+GROUPS = {0: 'Источник', 2: 'Движение и вид', 7: 'Время и частота', 11: 'Дополнительно', 18: 'Вывод'}
 
 
 def status_panel(sel=None, height=None, width=WIDTH):
@@ -850,16 +885,201 @@ def status_panel(sel=None, height=None, width=WIDTH):
         parts += [Text(""), Text("── " + tr("Недавно") + " ", style=f"dim {ACCENT2}")]
         for stamp, line, kind in old[-6:]:
             parts.append(Text.assemble((stamp + "  ", "dim"), (line, {"ok": OK, "err": BAD}.get(kind, "grey62"))))
-    inner = width - 6
-    used = len(Console(width=inner, file=io.StringIO()).render_lines(Group(*parts), pad=False))
-    free = height - 4 - used - 1
-    rows = min(free, int(inner * 0.5625 / 2) + 4)
-    if rows >= 5 and os.path.exists(os.path.join(HERE, "help", "status.jpg")):
-        pic = [Text(" " * inner, style="on #010203", no_wrap=True) for _ in range(rows)] if OV["o"] else picture_lines(inner, rows)
-        if pic:
-            parts += [Text("")] * (free - rows + 1) + pic
     return Panel(Group(*parts), title=tr("Статус"), title_align="left", box=box.ROUNDED, border_style=color,
                  padding=(1, 2), width=width, height=height)
+
+
+def anim_items():
+    return animations.catalog(animations.folder_of(HERE))
+
+
+def anim_ids():
+    return [x["id"] for x in anim_items()]
+
+
+def anim_text(item, which):
+    i = {"ru": 0, "en": 1, "zh": 2}.get(lang(), 0)
+    return item[which][i]
+
+
+def anim_summary():
+    on = [i for i in st["anims"] if i in anim_ids()]
+    t = Text(tf("включено: {n}", n=len(on)) if on else tr("выкл"), style=ACCENT2 if on else "dim")
+    t.append("   " + tr("Enter или D: открыть окно"), style="dim")
+    return t
+
+
+def anim_rows():
+    return ["power"] + [x["id"] for x in anim_items()] + ["all_off", "folder", "template"]
+
+
+def tabs():
+    t = Text(justify="center")
+    for key_, label, page in (("A", "Настройки", "main"), ("D", "Бог анимаций", "anim")):
+        on = st["page"] == page
+        t.append(f" {key_} ", style=f"bold black on {ACCENT2 if on else 'grey50'}")
+        t.append(f" {tr(label)} ", style=f"bold {ACCENT}" if on else "dim")
+        t.append("  ")
+    return Align.center(t, width=WIDTH)
+
+
+AW = 50
+
+
+def anim_group_name(g):
+    if g < len(animations.GROUPS):
+        return animations.GROUPS[g][{"ru": 0, "en": 1, "zh": 2}.get(lang(), 0)]
+    return tr("Свои")
+
+
+def anim_side(sel, height, width, focus):
+    items = anim_items()
+    rows = anim_rows()
+    by_id = {x["id"]: x for x in items}
+    sel = min(sel, len(rows) - 1)
+    lines, seen = [], set()
+    for i, row in enumerate(rows):
+        g = "power" if row == "power" else ("act" if row not in by_id else by_id[row]["group"])
+        if g not in seen and g != "power":
+            seen.add(g)
+            lines.append(("hdr", tr("Действия") if g == "act" else anim_group_name(g)))
+        lines.append(("row", i))
+    avail = max(6, height - 2 - 2 - 6)
+    pos = next(k for k, (kind, v) in enumerate(lines) if kind == "row" and v == sel)
+    top = min(max(0, pos - avail // 2), max(0, len(lines) - avail))
+    t = Table.grid(padding=(0, 1), expand=True)
+    t.add_column(width=1)
+    t.add_column(width=2)
+    t.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    t.add_column(width=13, no_wrap=True)
+    shown = lines[top:top + avail]
+    for kind, v in shown:
+        if kind == "hdr":
+            t.add_row("", "", Text("── " + v + " ", style=f"dim {ACCENT2}"), "")
+            continue
+        row = rows[v]
+        on = focus and v == sel
+        mark = Text("▌", style=f"bold {ACCENT2}") if on else Text(" ")
+        sty = f"on {HL}" if on else ""
+        if row == "power":
+            t.add_row(mark, "≡", Text(tr("Сила"), style=f"bold {ACCENT}" if on else "bold"), bar(st["anim_k"], 2.0, 8), style=sty)
+        elif row in ("all_off", "folder", "template"):
+            label = {"all_off": "Выключить все", "folder": "Папка своих анимаций", "template": "Создать свою (шаблон)"}[row]
+            t.add_row(mark, {"all_off": "×", "folder": "►", "template": "+"}[row],
+                      Text(tr(label), style=f"bold {ACCENT}" if on else ""), "", style=sty)
+        else:
+            it = by_id[row]
+            enabled = row in st["anims"]
+            nm = Text(anim_text(it, "name"), style=f"bold {ACCENT}" if on else (OK if enabled else ""))
+            if it["custom"]:
+                nm.append(" ★", style=ACCENT2)
+            t.add_row(mark, Text("■" if enabled else "○", style=f"bold {OK}" if enabled else "dim"), nm,
+                      Text(tr("вкл"), style=OK) if enabled else "", style=sty)
+    for _ in range(avail - len(shown)):
+        t.add_row("", "", "", "")
+    cur_ = rows[sel]
+    text = anim_text(by_id[cur_], "desc") if cur_ in by_id else tr({
+        "power": "Сила: множитель всех включённых анимаций (0,0-2,0). ◄ ► меняют.",
+        "all_off": "Выключить все анимации.",
+        "folder": "Свои анимации: положите в папку файлы .json (колебания суставов, лицо) или .bvh (повторяется поверх движения).",
+        "template": "Создать в папке пример своей анимации .json, открыть можно в блокноте."}[cur_])
+    keys = Text.assemble((" A " if focus else " D ", f"bold black on {ACCENT2}"), (" " + tr("настройки" if focus else "анимации") + " ", "dim"),
+                         (" Enter ", f"bold black on {ACCENT}"), (" " + tr("вкл/выкл"), "dim"))
+    on_n = len([i for i in st["anims"] if i in by_id])
+    inner = Group(t, Text("─" * (width - 6), style=f"dim {ACCENT2}"), Text(text, style="dim"), Text(""), Align.center(keys))
+    more = f"  ↑{top}  ↓{max(0, len(lines) - top - avail)}" if len(lines) > avail else ""
+    title = gradient(f" {tr('Бог анимаций')} ")
+    title.append(f" {on_n}/{len(items)}{more} ", style="dim")
+    return Panel(inner, title=title, title_align="left", box=box.ROUNDED, border_style=ACCENT if focus else "grey50",
+                 padding=(1, 2), width=width, height=height)
+
+
+def anim_panel(sel):
+    items = anim_items()
+    rows = anim_rows()
+    avail = max(6, term_lines() - 19)
+    top = min(max(0, sel - avail // 2), max(0, len(rows) - avail))
+    t = Table.grid(padding=(0, 1), expand=True)
+    t.add_column(width=2)
+    t.add_column(width=3)
+    t.add_column(width=26, no_wrap=True, overflow="ellipsis")
+    t.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    by_id = {x["id"]: x for x in items}
+    shown = rows[top:top + avail]
+    for off, row in enumerate(shown):
+        i = top + off
+        on = i == sel
+        mark = Text("▌", style=f"bold {ACCENT2}") if on else Text(" ")
+        if row == "power":
+            val = Text.assemble(("◄ ", ACCENT2), bar(st["anim_k"] - 0.0, 2.0, 12), (" ►", ACCENT2)) if on else bar(st["anim_k"], 2.0, 12)
+            t.add_row(mark, "≋", Text(tr("Сила"), style=f"bold {ACCENT}" if on else ""), val, style=f"on {HL}" if on else "")
+        elif row in ("all_off", "folder", "template"):
+            label = {"all_off": "Выключить все", "folder": "Папка своих анимаций", "template": "Создать свою (шаблон)"}[row]
+            icon = {"all_off": "×", "folder": "►", "template": "+"}[row]
+            t.add_row(mark, icon, Text(tr(label), style=f"bold {ACCENT}" if on else ""), Text(tr("Enter"), style="dim") if on else "",
+                      style=f"on {HL}" if on else "")
+        else:
+            it = by_id[row]
+            enabled = row in st["anims"]
+            name = Text(anim_text(it, "name"), style=f"bold {ACCENT}" if on else ("" if enabled else "dim"))
+            val = Text(("■ " if enabled else "○ "), style=f"bold {OK}" if enabled else "dim", no_wrap=True, overflow="ellipsis")
+            val.append(anim_text(it, "desc"), style="dim")
+            if it["custom"]:
+                val.append("  " + tr("своя"), style=ACCENT2)
+            t.add_row(mark, "✿" if not it["custom"] else "★", name, val, style=f"on {HL}" if on else "")
+    more_up, more_dn = top, max(0, len(rows) - top - avail)
+    head = ""
+    if more_up or more_dn:
+        head = f"  ↑{more_up}  ↓{more_dn}"
+    on_n = len([i for i in st["anims"] if i in by_id])
+    title = gradient(f" {tr('Бог анимаций')} ") 
+    title.append(f"  {on_n}/{len(items)}{head} ", style="dim")
+    return Panel(t, title=title, title_align="left", box=box.ROUNDED, border_style=ACCENT, padding=(0, 2), width=WIDTH)
+
+
+def anim_note(sel):
+    rows = anim_rows()
+    row = rows[min(sel, len(rows) - 1)]
+    by_id = {x["id"]: x for x in anim_items()}
+    if row in by_id:
+        text = anim_text(by_id[row], "desc")
+    else:
+        text = {"power": "Сила: множитель всех включённых анимаций (0,0-2,0). ◄ ► меняют.",
+                "all_off": "Выключить все анимации.",
+                "folder": "Свои анимации: положите в папку файлы .json (колебания суставов, лицо) или .bvh (повторяется поверх движения).",
+                "template": "Создать в папке пример своей анимации .json, открыть можно в блокноте."}[row]
+        text = tr(text)
+    keys = Text.assemble((" ↑↓ ", f"bold black on {ACCENT}"), (" " + tr("выбор") + "  ", "dim"),
+                         (" Enter ", f"bold black on {ACCENT}"), (" " + tr("вкл/выкл") + "  ", "dim"),
+                         (" ◄► ", f"bold black on {ACCENT}"), (" " + tr("сила") + "  ", "dim"),
+                         (" A ", f"bold black on {ACCENT2}"), (" " + tr("настройки") + "  ", "dim"),
+                         (" Esc ", f"bold black on {ACCENT}"), (" " + tr("назад"), "dim"))
+    return Group(Panel(Text(text, style="dim"), box=box.ROUNDED, border_style="grey50", padding=(0, 2), width=WIDTH),
+                 Align.center(keys, width=WIDTH))
+
+
+def anim_action(sel, k):
+    rows = anim_rows()
+    row = rows[min(sel, len(rows) - 1)]
+    d = -1 if k == "left" else 1
+    if row == "power":
+        if k != "enter":
+            st["anim_k"] = min(2.0, max(0.0, round(st["anim_k"] + 0.25 * d, 2)))
+    elif row == "all_off":
+        if k == "enter":
+            st["anims"] = []
+    elif row == "folder":
+        if k == "enter":
+            os.makedirs(animations.folder_of(HERE), exist_ok=True)
+            os.startfile(animations.folder_of(HERE))
+    elif row == "template":
+        if k == "enter":
+            say(tf("Создан шаблон: {p}", p=animations.make_template(animations.folder_of(HERE))), "ok")
+    elif k == "enter":
+        if row in st["anims"]:
+            st["anims"].remove(row)
+        else:
+            st["anims"].append(row)
 
 
 def footer():
@@ -1195,10 +1415,27 @@ def render(sel, vids):
     if pg == "lang":
         return Align.center(Group(banner(), lang_panel(sel)))
     pages = {"build": lambda: [build_panel(sel, vids)], "parts": lambda: [parts_panel(sel)],
-             "prop": lambda: [prop_panel(sel)], "prog": lambda: [prog_panel(sel)]}
-    body = pages[pg]() if pg in pages else [settings_panel(vids, sel), actions_panel(sel)]
+             "prop": lambda: [prop_panel(sel)], "prog": lambda: [prog_panel(sel)],
+             "anim": lambda: [tabs(), anim_panel(sel), anim_note(sel)]}
+    body = pages[pg]() if pg in pages else [tabs(), settings_panel(vids, sel), actions_panel(sel)]
+    if pg == "anim":
+        body = [tabs(), anim_panel(sel), anim_note(sel)]
     hint_sel = sel if pg == "main" else None
     cols = shutil.get_terminal_size((100, 40)).columns
+    left_w = min(64, cols - WIDTH - AW - 4)
+    if pg in ("main", "anim") and left_w >= 34:
+        focus = pg == "anim"
+        main = Group(banner(), settings_panel(vids, -1 if focus else sel), actions_panel(-1 if focus else sel), footer())
+        height = len(_probe.render_lines(main, _probe.options, pad=False))
+        grid = Table.grid(padding=(0, 1))
+        grid.add_column(width=left_w)
+        grid.add_column(width=WIDTH)
+        grid.add_column(width=AW)
+        grid.add_row(status_panel(None if focus else sel, height, left_w), main,
+                     anim_side(sel if focus else st.get("asel", 0), height, AW, focus))
+        return Align.center(grid)
+    if pg == "anim":
+        body = [tabs(), anim_panel(sel), anim_note(sel)]
     if cols >= WIDTH + 38:
         main = Group(banner(), *body, footer())
         height = len(_probe.render_lines(main, _probe.options, pad=False))
@@ -1206,14 +1443,7 @@ def render(sel, vids):
         grid.add_column(width=min(64, cols - WIDTH - 3))
         grid.add_column(width=WIDTH)
         grid.add_row(status_panel(hint_sel, height, min(64, cols - WIDTH - 3)), main)
-        out = Align.center(grid)
-        if OV["o"]:
-            lines = CON.render_lines(out, CON.options.update(height=None), pad=False)
-            rect = overlay.find_marked(lines)
-            OV["o"].set_rect(rect if rect and rect[3] <= shutil.get_terminal_size((100, 40)).lines else None)
-        return out
-    if OV["o"]:
-        OV["o"].set_rect(None)
+        return Align.center(grid)
     return Align.center(Group(banner(), *body, status_panel(hint_sel), footer()))
 
 
@@ -1249,6 +1479,8 @@ def visibility_notes():
     if cfg["nv_on"] and rep_.get("cloud"):
         lines.append(tr("Ход и глубина из облака NVIDIA.") if rep_["cloud"] == "ok"
                      else tf("Облако не сработало, использован офлайн-расчёт: {e}", e=rep_["cloud"]))
+    if rep_.get("people", 1) > 1:
+        lines.append(tf("В кадре людей: {n}. Выбран: {w}.", n=rep_["people"], w=tr("самый крупный") if not st["person"] else st["person"]))
     if rep_["absent"]:
         lines.append(tf("Не в кадре, кости не созданы: {p}", p=", ".join(tr(PART_NAMES[x]) for x in rep_["absent"])))
     if rep_["partial"]:
@@ -1259,12 +1491,21 @@ def visibility_notes():
 
 def job(vids):
     _, lx, lz = MOVES[st["move"]]
-    targets = vids if st["batch"] else vids[st["vid"]:st["vid"] + 1]
+    targets = [None] if st["who"] == 5 else (vids if st["batch"] else vids[st["vid"]:st["vid"] + 1])
     done = []
+    chosen = [i for i in st["anims"] if i in anim_ids()]
     keys = [k for k, _ in P.PARTS[kind_key()] if k in st["parts"][kind_key()]]
     try:
         with contextlib.redirect_stdout(io.StringIO()), quiet_native():
             for v in targets:
+                if v is None:
+                    say(tr("Строю чистый скелет с выбранными анимациями"))
+                    done.append(video2bvh.clean_skeleton(os.path.join(HERE, "clean_skeleton.bvh"), st["end"] or 10.0,
+                                                         FPS[st["fps"]] or 30.0, chosen, st["anim_k"], keys, st["split"]))
+                    continue
+                if video2bvh.is_photo(v) and st["who"] in (3, 4):
+                    say(tr("Фото поддерживаются только для человека."), "err")
+                    continue
                 say(tf("Работаю: {name} (на новом видео - минуты, потом мгновенно)", name=os.path.basename(v)))
                 if st["who"] == 4:
                     done.append(face2bvh.convert_face(v, None, st["sigma"], st["start"], st["end"], FPS[st["fps"]]))
@@ -1277,7 +1518,10 @@ def job(vids):
                                                   st["start"], st["end"], FPS[st["fps"]],
                                                   st["loop"], st["foot"], st["who"] in (1, 2), st["who"] == 2,
                                                   keys, st["split"], HANDS[st["hands"]], build_prop(), False,
-                                                  bool(cfg["nv_on"] and nv_state()[0])))
+                                                  bool(cfg["nv_on"] and nv_state()[0]), st["person"], st["hq"], chosen, st["anim_k"]))
+        if not done:
+            st["busy"] = False
+            return
         done = [(d_[0], d_[1], d_[2], formats.apply_format(d_[3], formats.FORMATS[st["fmt"]])) for d_ in done]
         done = [(d_[3][0],) + d_[1:] for d_ in done]
         st["notes"] = visibility_notes()
@@ -1287,6 +1531,20 @@ def job(vids):
     except SystemExit as e:
         say(tf("× Ошибка: {e}", e=e), "err")
     except Exception as e:
+        say(tf("× Ошибка: {e}", e=e), "err")
+    st["busy"] = False
+
+
+def person_preview(vids):
+    import people
+    try:
+        say(tr("Ищу людей в кадре…"))
+        with contextlib.redirect_stdout(io.StringIO()), quiet_native():
+            path, n = people.preview(vids[st["vid"]], st["person"])
+        if path:
+            os.startfile(path)
+        say(tf("Людей в кадре: {n}. Номера слева направо, зелёный: кого ведём.", n=n), "ok")
+    except BaseException as e:
         say(tf("× Ошибка: {e}", e=e), "err")
     st["busy"] = False
 
@@ -1309,7 +1567,7 @@ def pick_video(vids):
         start = os.path.dirname(vids[st["vid"]]) if vids else HERE
         path = filedialog.askopenfilename(
             title=tr("Выберите видео"), initialdir=start,
-            filetypes=[(tr("Видео"), "*.mp4 *.mov *.avi *.mkv *.webm *.m4v"), (tr("Все файлы"), "*.*")])
+            filetypes=[(tr("Видео и фото"), "*.mp4 *.mov *.avi *.mkv *.webm *.m4v *.jpg *.jpeg *.png *.webp *.bmp"), (tr("Все файлы"), "*.*")])
         root.destroy()
     except Exception as e:
         say(tf("Не удалось открыть окно выбора: {e}", e=e), "err")
@@ -1359,12 +1617,26 @@ def change(sel, k, vids):
     elif sel == BUILD_ROW:
         if k == "enter":
             st["page"] = "build"
+    elif sel == PERSON_ROW:
+        if k == "enter":
+            if not vids:
+                say(tr("Положите видео в папку программы."), "err")
+            elif not st["busy"]:
+                st["busy"], st["t0"] = True, time.time()
+                threading.Thread(target=person_preview, args=(vids,), daemon=True).start()
+        else:
+            st["person"] = (st["person"] + d) % (MAX_PERSON + 1)
+    elif sel == PRECISE_ROW:
+        st["hq"] = not st["hq"]
+    elif sel == ANIM_ROW:
+        if k == "enter":
+            st["page"] = "anim"
     elif sel == FORMAT_ROW:
         st["fmt"] = (st["fmt"] + d) % len(FORMAT_TEXT)
     elif k == "enter" and sel == RUN:
-        if not vids:
+        if not vids and st["who"] != 5:
             say(tr("Положите видео в папку программы."), "err")
-        elif st["end"] and st["end"] <= st["start"]:
+        elif st["end"] and st["end"] <= st["start"] and st["who"] != 5:
             say(tr("Конец должен быть больше начала."), "err")
         else:
             st["busy"], st["t0"] = True, time.time()
@@ -1446,7 +1718,8 @@ def key():
     if c in ("\x00", "\xe0"):
         return {"H": "up", "P": "down", "K": "left", "M": "right", "G": "home", "O": "end", "I": "pgup", "Q": "pgdn"}.get(msvcrt.getwch(), "")
     return {"\r": "enter", " ": "enter", "q": "quit", "й": "quit", "\x03": "quit", "\x1b": "esc",
-                                                  "l": "lang", "L": "lang", "д": "lang", "Д": "lang", "r": "run", "R": "run", "к": "run", "К": "run"}.get(c, "")
+                                                  "l": "lang", "L": "lang", "д": "lang", "Д": "lang", "a": "winL", "A": "winL", "ф": "winL", "Ф": "winL",
+                                                  "d": "winR", "D": "winR", "в": "winR", "В": "winR", "r": "run", "R": "run", "к": "run", "К": "run"}.get(c, "")
 
 
 def _move(src, dst):
@@ -1552,14 +1825,12 @@ def check_models():
             cur["part"] = 0
         cur["text"] = t("Все нейросети на месте.") if not failed else ""
 
-    image = os.path.join(HERE, "help", "splash.jpg")
-    if not (os.path.exists(image) and splash.show(image, work, lambda: (pct(), cur["text"]), NAME, "v" + VERSION)):
-        th = threading.Thread(target=work, daemon=True)
-        with Live(get_renderable=lambda: startup_view(pct(), cur["text"]), screen=True, refresh_per_second=10, console=CON):
-            th.start()
-            while th.is_alive():
-                time.sleep(0.05)
-            time.sleep(0.35)
+    th = threading.Thread(target=work, daemon=True)
+    with Live(get_renderable=lambda: startup_view(pct(), cur["text"]), screen=True, refresh_per_second=10, console=CON):
+        th.start()
+        while th.is_alive():
+            time.sleep(0.05)
+        time.sleep(0.35)
     if failed:
         names = ", ".join(models.MODELS[k][0] for k in failed)
         message = t("× Не скачалось: {names}. Нужен интернет; без этих моделей часть функций не заработает.").format(names=names)
@@ -1640,19 +1911,14 @@ def main():
     if open_own_window():
         return
     os.system("")
-    overlay.dpi()
     maximize_console()
     load_cfg()
     check_models()
-    OV["o"] = overlay.start(os.path.join(HERE, "help", "status.jpg")) if VT else None
-    if OV["o"]:
-        import atexit
-        atexit.register(OV["o"].stop)
     print(f"\x1b]0;{NAME} {VERSION}\x07", end="")
-    vids, state = videos(), {"sel": 0, "psel": 0, "ssel": 0, "qsel": 0, "bsel": 0, "lsel": CHOICES.index(AUTO_LANG)}
+    vids, state = videos(), {"sel": 0, "psel": 0, "ssel": 0, "qsel": 0, "bsel": 0, "asel": 0, "lsel": CHOICES.index(AUTO_LANG)}
     if cfg["lang"] is None and not AUTO_SURE:
         st["page"] = "lang"
-    cur = lambda: {"parts": state["psel"], "prog": state["ssel"], "prop": state["qsel"], "build": state["bsel"], "lang": state["lsel"]}.get(st["page"], state["sel"])
+    cur = lambda: {"parts": state["psel"], "prog": state["ssel"], "prop": state["qsel"], "build": state["bsel"], "anim": state["asel"], "lang": state["lsel"]}.get(st["page"], state["sel"])
     sig = lambda: (st["msg"], st["kind"], st["busy"], len(st["log"]), shutil.get_terminal_size((100, 40)))
     last = {"sig": None, "t": 0.0}
     with Live(get_renderable=lambda: render(cur(), vids), screen=True, auto_refresh=False, console=CON,
@@ -1686,6 +1952,33 @@ def main():
                     cfg["lang"] = CHOICES[state["lsel"]] if k == "enter" else AUTO_LANG
                     save_cfg()
                     st["page"] = "main"
+                live.refresh()
+                continue
+            if k in ("winL", "winR") and st["page"] in ("main", "anim"):
+                st["page"] = "main" if k == "winL" else "anim"
+                live.refresh()
+                continue
+            if st["page"] == "anim":
+                n_rows = len(anim_rows())
+                state["asel"] %= n_rows
+                st["asel"] = state["asel"]
+                if k == "up":
+                    state["asel"] = (state["asel"] - 1) % n_rows
+                elif k == "down":
+                    state["asel"] = (state["asel"] + 1) % n_rows
+                elif k == "home":
+                    state["asel"] = 0
+                elif k == "end":
+                    state["asel"] = n_rows - 1
+                elif k == "pgup":
+                    state["asel"] = max(0, state["asel"] - 8)
+                elif k == "pgdn":
+                    state["asel"] = min(n_rows - 1, state["asel"] + 8)
+                elif k == "esc":
+                    st["page"] = "main"
+                elif k in ("enter", "left", "right"):
+                    anim_action(state["asel"], k)
+                    save_last()
                 live.refresh()
                 continue
             if st["page"] in ("parts", "prog", "prop", "build"):

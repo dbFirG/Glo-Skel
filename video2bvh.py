@@ -6,10 +6,11 @@ import cv2
 import numpy as np
 
 import models
+import paths
 import props
 import visibility
 
-LAST_REPORT = {"absent": [], "partial": [], "foot_lock": None, "cloud": None}
+LAST_REPORT = {"life": [], "absent": [], "partial": [], "foot_lock": None, "cloud": None, "people": 1}
 LAST_FILL = {}
 
 EAR_L, EAR_R = 7, 8
@@ -19,14 +20,69 @@ HIP_L, HIP_R, KN_L, KN_R, AN_L, AN_R = 23, 24, 25, 26, 27, 28
 HEEL_L, HEEL_R, TOE_L, TOE_R = 29, 30, 31, 32
 
 
-def extract(video):
+FLIP = list(range(33))
+for _a, _b in [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22),
+               (23, 24), (25, 26), (27, 28), (29, 30), (31, 32)]:
+    FLIP[_a], FLIP[_b] = _b, _a
+
+
+def pose_of(res, w, h, mirrored=False):
+    vis = res.pose_landmarks and min(res.pose_landmarks[0][k].visibility for k in (SH_L, SH_R))
+    if not (res.pose_world_landmarks and vis > 0.5):
+        return None
+    world = np.array([[p.x, p.y, p.z] for p in res.pose_world_landmarks[0]])
+    img = np.array([[p.x * w, p.y * h] for p in res.pose_landmarks[0]])
+    seen = np.array([p.visibility for p in res.pose_landmarks[0]])
+    if mirrored:
+        world = world[FLIP] * np.array([-1.0, 1.0, 1.0])
+        img = img[FLIP]
+        img[:, 0] = w - img[:, 0]
+        seen = seen[FLIP]
+    return world, img, seen
+
+
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+PHOTO_FRAMES = 30
+
+
+def is_photo(path):
+    return os.path.splitext(path)[1].lower() in IMAGE_EXTS
+
+
+def still(a):
+    ok = np.isfinite(a).all(axis=tuple(range(1, a.ndim)))
+    i = int(np.argmax(ok)) if ok.any() else 0
+    return np.repeat(a[i:i + 1], len(a), 0)
+
+
+def photo_clip(path):
+    """A photo as a one-second still clip, so the whole pipeline can treat it like a video (a held pose)."""
+    import people
+    out = os.path.join(people.cache_dir(path), os.path.splitext(os.path.basename(path))[0] + ".photo.mp4")
+    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+        return out
+    img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        sys.exit(f"Cannot open photo: {path}")
+    h, w = img.shape[:2]
+    k = min(1.0, 1920 / max(w, h))
+    w, h = int(w * k) // 2 * 2, int(h * k) // 2 * 2
+    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+    vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (w, h))
+    for _ in range(PHOTO_FRAMES):
+        vw.write(img)
+    vw.release()
+    return out
+
+
+def extract(video, precise=False):
     import mediapipe as mp
     from mediapipe.tasks import python as mpp
     from mediapipe.tasks.python import vision
 
-    opts = vision.PoseLandmarkerOptions(
-        base_options=mpp.BaseOptions(model_asset_buffer=open(models.require("pose"), "rb").read()),
-        running_mode=vision.RunningMode.VIDEO)
+    blob = open(models.require("pose"), "rb").read()
+    opts = vision.PoseLandmarkerOptions(base_options=mpp.BaseOptions(model_asset_buffer=blob),
+                                        running_mode=vision.RunningMode.VIDEO)
     cap = cv2.VideoCapture(video)
     if not cap.isOpened():
         sys.exit(f"Cannot open video: {video}")
@@ -34,19 +90,28 @@ def extract(video):
     w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
     world, img, seen = [], [], []
     i = 0
+    lm2 = vision.PoseLandmarker.create_from_options(opts) if precise else None
     with vision.PoseLandmarker.create_from_options(opts) as lm:
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
+            ts = int(i * 1000 / fps)
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            res = lm.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
-                                      int(i * 1000 / fps))
-            vis = res.pose_landmarks and min(res.pose_landmarks[0][k].visibility for k in (SH_L, SH_R))
-            if res.pose_world_landmarks and vis > 0.5:
-                world.append([[p.x, p.y, p.z] for p in res.pose_world_landmarks[0]])
-                img.append([[p.x * w, p.y * h] for p in res.pose_landmarks[0]])
-                seen.append([p.visibility for p in res.pose_landmarks[0]])
+            res = lm.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+            got = pose_of(res, w, h)
+            if lm2 is not None:
+                mirror = lm2.detect_for_video(
+                    mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb[:, ::-1])), ts)
+                other = pose_of(mirror, w, h, True)
+                if got and other:
+                    got = tuple((a + b) / 2 for a, b in zip(got, other))
+                else:
+                    got = got or other
+            if got:
+                world.append(got[0])
+                img.append(got[1])
+                seen.append(got[2])
             else:
                 world.append(np.full((33, 3), np.nan))
                 img.append(np.full((33, 2), np.nan))
@@ -55,6 +120,8 @@ def extract(video):
             if i % 50 == 0:
                 print(f"  frame {i}", end="\r")
     cap.release()
+    if lm2 is not None:
+        lm2.close()
     world, img = np.array(world, float), np.array(img, float)
     if len(world) == 0 or np.isnan(world).all():
         sys.exit("No person detected in the video (at least both shoulders must be in the frame).")
@@ -81,6 +148,42 @@ def smooth(a, sigma):
     pad = np.pad(flat, ((r, r), (0, 0)), mode="edge")
     out = np.stack([np.convolve(pad[:, c], k, mode="valid") for c in range(flat.shape[1])], 1)
     return out.reshape(a.shape)
+
+
+BODY_IDS = [0, 7, 8] + list(range(11, 33))
+
+
+def fuse_xy(world, img, vis):
+    W, I = fill_nan(np.array(world, float)), fill_nan(np.array(img, float))
+    wt = (vis[:, BODY_IDS] > 0.5).astype(float)
+    few = wt.sum(1) < 6
+    wt[few] = 1.0
+    a, b = I[:, BODY_IDS], W[:, BODY_IDS, :2]
+    sw = wt.sum(1, keepdims=True)
+    a0 = a - (wt[..., None] * a).sum(1, keepdims=True) / sw[..., None]
+    b0 = b - (wt[..., None] * b).sum(1, keepdims=True) / sw[..., None]
+    s = (wt[..., None] * a0 * b0).sum((1, 2)) / ((wt[..., None] * a0 * a0).sum((1, 2)) + 1e-12)
+    s[few | ~np.isfinite(s) | (s <= 0)] = np.nan
+    if np.isnan(s).all():
+        return W
+    s = smooth(fill_nan(s[:, None]), 5)[:, 0]
+    t = (wt[..., None] * (b - s[:, None, None] * a)).sum(1) / sw
+    out = W.copy()
+    out[..., :2] = s[:, None, None] * I + t[:, None, :]
+    return out
+
+
+def adaptive_smooth(x, sigma, v0=0.15):
+    if sigma <= 0 or len(x) < 3:
+        return x
+    heavy, light = smooth(x, sigma * 5 / 3), smooth(x, sigma * 2 / 3)
+    torso = np.linalg.norm((x[:, 11] + x[:, 12]) / 2 - (x[:, 23] + x[:, 24]) / 2, axis=1)
+    scale = smooth(np.maximum(torso, 1e-6)[:, None], 10)[:, 0]
+    sp = np.zeros(x.shape[:2])
+    sp[1:-1] = np.linalg.norm(heavy[2:] - heavy[:-2], axis=-1) / 2
+    sp[0], sp[-1] = sp[1], sp[-2]
+    a = smooth(np.clip(sp / (v0 * scale[:, None]), 0, 1), 2)[..., None]
+    return a * light + (1 - a) * heavy
 
 
 def norm(v):
@@ -262,17 +365,14 @@ def matrix_zxy(e):
 
 
 def finger_limits(fname, j, sg):
-    """Anatomical range of a finger joint in (z, x, y) Euler degrees: z = bending, x = twist, y = spreading."""
+    """Range of a finger joint in (z, x, y) Euler degrees. The three axes all carry part of the curl, so the limits
+    only stop impossible values and never cut a real fist."""
     if fname == "Thumb":
         return np.array([-85., -85, -85]), np.array([85., 85, 85])
-    bend = (-115., 5.) if j > 0 else (-110., 25.)
-    if sg < 0:
-        bend = (-bend[1], -bend[0])
-    spread = 28. if j == 0 else 8.
-    twist = 12. if j == 0 else 8.
-    return np.array([bend[0], -twist, -spread]), np.array([bend[1], twist, spread])
+    return np.array([-140., -120, -120]), np.array([140., 120, 120])
 
 
+IDLE_BEND = {"Index": (35., 45, 30), "Middle": (40., 50, 32), "Ring": (45., 55, 35), "Pinky": (50., 58, 38)}
 WRIST_LO, WRIST_HI = np.array([-75., -85, -40]), np.array([75., 85, 40])
 
 
@@ -325,9 +425,20 @@ def add_plus(joints, plus, names, k, hair):
                 rot[name][fr] = e
         fns.append(fn)
 
-        def post(rot, s=s, mask=mask, chains=chains):
+        def post(rot, s=s, sg=sg, mask=mask, chains=chains):
             for j in [f"{s}Hand"] + [c[0] for c in chains]:
-                rot[j], kinds = visibility.fill_gaps(rot[j], mask, plus.get("fps", 30.0))
+                rest = np.zeros(3)
+                body = j[1:-1]
+                if body in IDLE_BEND:
+                    rest[0] = -sg * IDLE_BEND[body][int(j[-1]) - 1]
+                filled, kinds = visibility.fill_gaps(rot[j] - rest, mask, plus.get("fps", 30.0))
+                if body in IDLE_BEND:
+                    for a, b in visibility.runs(~mask):
+                        if 0 < a and b < len(mask) and b - a >= 4:
+                            f = np.arange(a, b)
+                            w = np.clip(np.minimum(f - a + 1, b - f) / 3.0, 0, 1)
+                            filled[a:b] = filled[a:b] * (1 - w)[:, None]
+                rot[j] = filled + rest
                 if j == f"{s}Hand" and not mask.all():
                     LAST_FILL[f"hand{s}"] = kinds
         posts.append(post)
@@ -360,11 +471,63 @@ def add_plus(joints, plus, names, k, hair):
     return fns, posts
 
 
+NOSE = 0
+
+
+def plant_feet(P, fps=30.0, near=0.03, still=0.35):
+    sides = ((HEEL_L, TOE_L), (HEEL_R, TOE_R))
+    low = np.stack([np.minimum(P[:, h, 1], P[:, t, 1]) for h, t in sides], 1)
+    floor = low.min(1, keepdims=True)
+    vy = np.abs(np.gradient(low, axis=0)) * fps
+    P = P.copy()
+    for k, (h, t) in enumerate(sides):
+        on = ((low[:, k] - floor[:, 0]) < near) & (vy[:, k] < still)
+        wgt = smooth(on.astype(float)[:, None], 1.5)[:, 0]
+        P[:, t, 1] = (1 - wgt) * P[:, t, 1] + wgt * P[:, h, 1]
+    return P
+
+
+def upright(P, vis=None):
+    up = (P[:, SH_L] + P[:, SH_R]) / 2 - (P[:, HIP_L] + P[:, HIP_R]) / 2
+    ok = np.isfinite(up).all(1)
+    if vis is not None:
+        ok &= (vis[:, [SH_L, SH_R, HIP_L, HIP_R]] > 0.5).all(1)
+    if ok.sum() < 3:
+        LAST_REPORT["camera_pitch"] = 0.0
+        return P
+    lean = float(np.clip(np.median(np.arctan2(up[ok, 2], up[ok, 1])), -np.radians(45), np.radians(45)))
+    LAST_REPORT["camera_pitch"] = float(np.degrees(lean))
+    c, s = np.cos(lean), np.sin(lean)
+    R = np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
+    return P @ R.T
+
+
+def head_direction(P, vis):
+    n = len(P)
+    ear = (P[:, EAR_L] + P[:, EAR_R]) / 2
+    xe = P[:, EAR_L] - P[:, EAR_R]
+    xe = xe / (np.linalg.norm(xe, axis=1, keepdims=True) + 1e-9)
+    flat = lambda a: a - (a * xe).sum(1, keepdims=True) * xe
+    unit = lambda a: a / (np.linalg.norm(a, axis=1, keepdims=True) + 1e-9)
+    up0 = unit(flat(ear - (P[:, SH_L] + P[:, SH_R]) / 2))
+    nv = np.ones(n) if vis is None else vis[:, NOSE]
+    wn = smooth(np.clip((nv - 0.3) / 0.4, 0, 1)[:, None], 3)[:, 0]
+    if (wn > 0.5).sum() < 5:
+        return up0
+    up1 = unit(flat(np.cross(P[:, NOSE] - ear, xe)))
+    ang = np.arctan2((np.cross(up0, up1) * xe).sum(1), (up0 * up1).sum(1))
+    off = float(np.median(ang[wn > 0.5]))
+    c, s = np.cos(-off), np.sin(-off)
+    up1 = up1 * c + np.cross(xe, up1) * s + xe * (xe * up1).sum(1, keepdims=True) * (1 - c)
+    return unit(wn[:, None] * up1 + (1 - wn[:, None]) * up0)
+
+
 def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False, vis=None, fps=30.0):
     n = len(world)
     P = world.copy()
     P[..., 1] *= -1
     P[..., 2] *= -1
+    P = plant_feet(upright(P, vis), fps)
     mid = lambda f, a, b: (P[f, a] + P[f, b]) / 2
 
     def seen(*ids):
@@ -416,23 +579,24 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False,
 
     rot = {j: np.zeros((n, 3)) for j in joints}
     rolls = {}
+    head_up = head_direction(P, vis)
     for f in range(n):
         hip_c, sh_c, ear_c = mid(f, HIP_L, HIP_R), mid(f, SH_L, SH_R), mid(f, EAR_L, EAR_R)
         G = {}
         G["Hips"] = basis(P[f, HIP_L] - P[f, HIP_R], sh_c - hip_c)
         G["Chest"] = basis(P[f, SH_L] - P[f, SH_R], ear_c - hip_c)
-        G["Head"] = basis(P[f, EAR_L] - P[f, EAR_R], ear_c - sh_c)
+        G["Head"] = basis(P[f, EAR_L] - P[f, EAR_R], head_up[f])
         rot["Hips"][f] = euler_zxy(G["Hips"])
         rot["Chest"][f] = euler_zxy(G["Hips"].T @ G["Chest"])
         rot["Head"][f] = euler_zxy(G["Chest"].T @ G["Head"])
-        for s, sg, sh, el, wr, ix, hp, kn, an, to in (
-                ("L", 1, SH_L, EL_L, WR_L, IDX_L, HIP_L, KN_L, AN_L, TOE_L),
-                ("R", -1, SH_R, EL_R, WR_R, IDX_R, HIP_R, KN_R, AN_R, TOE_R)):
+        for s, sg, sh, el, wr, ix, hp, kn, an, to, he in (
+                ("L", 1, SH_L, EL_L, WR_L, IDX_L, HIP_L, KN_L, AN_L, TOE_L, HEEL_L),
+                ("R", -1, SH_R, EL_R, WR_R, IDX_R, HIP_R, KN_R, AN_R, TOE_R, HEEL_R)):
             for name, parent, a, b, rest in (
                     (f"{s}Arm", "Chest", sh, el, X * sg), (f"{s}ForeArm", f"{s}ArmRoll", el, wr, X * sg),
                     (f"{s}Hand", f"{s}ForeArm", wr, ix, X * sg),
                     (f"{s}UpLeg", "Hips", hp, kn, -Y), (f"{s}Leg", f"{s}UpLegRoll", kn, an, -Y),
-                    (f"{s}Foot", f"{s}Leg", an, to, Z)):
+                    (f"{s}Foot", f"{s}Leg", he, to, Z)):
                 d_local = G[parent].T @ (P[f, b] - P[f, a])
                 loc = cap_swing(rest, d_local, SWING_LIMIT.get(name[1:], 180))
                 G[name] = G[parent] @ loc
@@ -476,6 +640,31 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False,
         if j[0] in "LR" and any(t in j for t in ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")):
             rot[j] = despike(rot[j], 7, 2.0)
     return joints, rot, pos
+
+
+def ground_pin(joints, rot, pos):
+    feet = [s for s in "LR" if all(f"{s}{k}" in joints for k in ("UpLeg", "UpLegRoll", "Leg", "Foot"))]
+    if not feet or len(pos) < 3:
+        return pos
+    mats = lambda j: np.array([matrix_zxy(e) for e in rot[j]])
+    lows = []
+    for s in feet:
+        G = mats("Hips")
+        p = np.zeros((len(pos), 3))
+        for j in (f"{s}UpLeg", f"{s}UpLegRoll", f"{s}Leg", f"{s}Foot"):
+            p = p + G @ joints[j][1]
+            G = G @ mats(j)
+        end = joints[f"{s}Foot"][2]
+        if end is None:
+            end = np.array([0.0, 0.0, 0.15])
+        toe = p + G @ end
+        lows.append(np.minimum(p[:, 1] - 0.5 * np.linalg.norm(end), toe[:, 1]))
+    pin = smooth(-np.min(np.stack(lows, 1), 1)[:, None], 1.5)[:, 0]
+    hp = lambda a: a - smooth(a[:, None], 15)[:, 0]
+    lift = smooth(np.maximum(0.0, hp(pos[:, 1]) - hp(pin))[:, None], 1.0)[:, 0]
+    out = pos.copy()
+    out[:, 1] = pin + lift
+    return out
 
 
 def write_bvh(path, joints, rot, pos, fps):
@@ -527,19 +716,32 @@ def write_bvh(path, joints, rot, pos, fps):
 
 def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=False,
             start=0.0, end=0.0, out_fps=0.0, loop=False, foot_lock=False, plus=False, hair=False,
-            parts=None, split=False, hands="off", prop=None, keep_all=False, cloud=False):
-    out = out or os.path.splitext(video)[0] + ".bvh"
+            parts=None, split=False, hands="off", prop=None, keep_all=False, cloud=False, person=0, precise=False, anims=None, anim_k=1.0):
+    out = out or os.path.splitext(video)[0] + (f"_person{person}" if person else "") + ".bvh"
+    LAST_REPORT["people"] = 1
+    photo = is_photo(video)
+    if photo:
+        video, start, end, loop, cloud = photo_clip(video), 0.0, 0.0, False, False
+    try:
+        import people
+        video, LAST_REPORT["people"] = people.isolate(video, person)
+    except Exception as e:
+        print(f"Could not separate people, using the whole frame: {e}")
     cache = video + ".pose.npz"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache)
     else:
         d = None
-    if d is None or "vis" not in d.files:
-        world, img, fps, w, vis = extract(video)
-        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis)
+    cached_hq = bool(d["hq"]) if d is not None and "hq" in d.files else False
+    if d is None or "vis" not in d.files or cached_hq != bool(precise):
+        world, img, fps, w, vis = extract(video, precise)
+        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis, hq=bool(precise))
     else:
         world, img, fps, w, vis = d["world"], d["img"], float(d["fps"]), float(d["w"]), d["vis"]
-    world, img = smooth(fill_nan(world), sigma), smooth(fill_nan(img), sigma)
+    if photo:
+        world, img, vis = still(world), still(img), still(vis)
+    world = adaptive_smooth(fuse_xy(world, img, vis), sigma)
+    img = smooth(fill_nan(np.array(img, float)), sigma)
     s, e = int(start * fps), int(end * fps) if end > 0 else len(world)
     img_all = img
     world, img, vis = world[s:e], img[s:e], vis[s:e]
@@ -548,7 +750,9 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     extra, names = None, None
     if plus:
         import human_plus
-        HL, HR, blend, names, _ = human_plus.load_plus(video, hands)
+        HL, HR, blend, names, _ = human_plus.load_plus(video, hands, precise=precise)
+        if photo:
+            HL, HR, blend = still(HL), still(HR), still(blend)
         extra = human_plus.prepare(HL, HR, blend, sigma, s, e)
         extra["fps"] = fps
     LAST_FILL.clear()
@@ -573,6 +777,7 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     soft = {k: visibility.steady(v) for k, v in visibility.masks(vis, 0.4).items()}
     partial = [] if keep_all else [k for k in soft if k not in gone and not soft[k].all()]
     visibility.fill_partial(rot, soft, partial, fps, LAST_FILL)
+    pos = ground_pin(joints, rot, pos)
     LAST_REPORT["absent"], LAST_REPORT["partial"] = list(gone), partial
     if prop and f"{prop['hand']}Hand" in joints:
         add_prop(joints, rot, prop, len(pos))
@@ -592,6 +797,9 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
         pos[:, 2] = 0
     if lock_bob:
         pos[:, 1] = pos[:, 1].mean()
+    if anims:
+        import animations
+        LAST_REPORT["life"] = animations.apply(rot, pos, blend, names, fps, anims, anim_k, animations.folder_of(paths.APP_DIR))
     shift, duration = 0.0, None
     if loop:
         pos[:, [0, 2]] = 0
@@ -602,6 +810,18 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     LAST_REPORT["fill_file"] = None
     if not keep_all and visibility.write_fill(files[0] + ".fill.json", LAST_FILL, list(gone), fps0, shift, duration):
         LAST_REPORT["fill_file"] = files[0] + ".fill.json"
+    return files[0], len(pos), fps, files
+
+
+def clean_skeleton(out, seconds=10.0, fps=30.0, anims=None, anim_k=1.0, parts=None, split=False):
+    """No video: a clean T-pose skeleton (fingers, jaw, eyes) that only plays the chosen light animations."""
+    import animations
+    import cleanskel
+    fps = float(fps) if fps else 30.0
+    joints, rot, pos, blend, names = cleanskel.make(seconds or 10.0, fps)
+    LAST_REPORT["life"] = animations.apply(rot, pos, blend, names, fps, anims or [], anim_k, animations.folder_of(paths.APP_DIR), joints, True)
+    files = export(out, joints, rot, pos, fps, "human", parts, split, blend, names, None)
+    LAST_REPORT["absent"], LAST_REPORT["partial"], LAST_REPORT["cloud"], LAST_REPORT["people"] = [], [], None, 1
     return files[0], len(pos), fps, files
 
 
@@ -636,7 +856,9 @@ def export(out, joints, rot, pos, fps, kind, keys, split, blend=None, names=None
 
 def main():
     ap = argparse.ArgumentParser(description="Video -> BVH skeleton for Blender (run tui.py for a menu)")
-    ap.add_argument("video")
+    ap.add_argument("video", nargs="?", default=None)
+    ap.add_argument("--clean", action="store_true", help="no video: a clean skeleton that only plays the animations from --anim")
+    ap.add_argument("--seconds", type=float, default=10.0, help="with --clean: length in seconds")
     ap.add_argument("output", nargs="?")
     ap.add_argument("--smooth", type=float, default=1.5, help="Gaussian smoothing sigma in frames (0 = off)")
     ap.add_argument("--in-place", action="store_true", help="lock sideways and forward movement (treadmill run)")
@@ -659,14 +881,25 @@ def main():
     ap.add_argument("--prop-size", default=None, help="size in cm: one number or W,H,D")
     ap.add_argument("--cloud", action="store_true", help="hip travel from the NVIDIA 3D Body Pose cloud API (NVIDIA_API_KEY, NVIDIA_FUNCTION_ID)")
     ap.add_argument("--format", choices=["bvh", "glb", "bvh+glb"], default="bvh", help="output file format")
+    ap.add_argument("--person", type=int, default=0, help="who to follow when several people are in the frame: 1, 2... from left to right (0 = the biggest)")
+    ap.add_argument("--precise", action="store_true", help="two passes (the frame and its mirror image) averaged: steadier, truer limbs, about twice as slow")
+    ap.add_argument("--anim", default="", help="comma list of light animations to add (breath,blink,talk,nod,... or file:name.json from the animations folder)")
+    ap.add_argument("--anim-strength", type=float, default=1.0, help="strength of the added animations (0.3 - 2)")
     ap.add_argument("--parts", default="", help="comma list: face,hair,torso,armL,handL,armR,handR,legL,legR")
     ap.add_argument("--split", action="store_true", help="with --parts: a separate file for each part")
     a = ap.parse_args()
-    out, n, fps, files = convert(a.video, a.output, a.smooth, a.lock_x or a.in_place, a.lock_z or a.in_place,
-                                 a.lock_bob, a.start, a.end, a.fps, a.loop, a.foot_lock, a.plus, a.hair,
-                                 [p for p in a.parts.split(",") if p], a.split, a.hands,
-                                 props.load_spec(a.prop, a.prop_hand, [float(x) for x in a.prop_size.split(",")] if a.prop_size else None), a.keep_all,
-                                 a.cloud)
+    anims = [x for x in a.anim.split(",") if x]
+    if a.clean:
+        out, n, fps, files = clean_skeleton(a.output or a.video or "clean_skeleton.bvh", a.seconds, a.fps, anims, a.anim_strength,
+                                            [p for p in a.parts.split(",") if p], a.split)
+    else:
+        if not a.video:
+            ap.error("give a video or photo, or use --clean")
+        out, n, fps, files = convert(a.video, a.output, a.smooth, a.lock_x or a.in_place, a.lock_z or a.in_place,
+                                     a.lock_bob, a.start, a.end, a.fps, a.loop, a.foot_lock, a.plus, a.hair,
+                                     [p for p in a.parts.split(",") if p], a.split, a.hands,
+                                     props.load_spec(a.prop, a.prop_hand, [float(x) for x in a.prop_size.split(",")] if a.prop_size else None), a.keep_all,
+                                     a.cloud, a.person, a.precise, anims, a.anim_strength)
     if a.format != "bvh":
         import formats
         files = formats.apply_format(files, a.format)

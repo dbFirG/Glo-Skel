@@ -47,7 +47,7 @@ def make_detector():
     opts = vision.HandLandmarkerOptions(
         base_options=mpp.BaseOptions(model_asset_buffer=open(models.require("hand"), "rb").read()),
         running_mode=vision.RunningMode.IMAGE, num_hands=2,
-        min_hand_detection_confidence=0.2, min_hand_presence_confidence=0.2, min_tracking_confidence=0.2)
+        min_hand_detection_confidence=0.03, min_hand_presence_confidence=0.03, min_tracking_confidence=0.03)
     return vision.HandLandmarker.create_from_options(opts), mp
 
 
@@ -70,7 +70,39 @@ def plausible(H, ref):
 REF_LENGTHS = np.array([0.095, 0.095, 0.090, 0.080])
 
 
-def extract_hands(video, img, fps, mode, progress=None):
+PALM = [0, 5, 9, 13, 17]
+
+
+def kabsch(A, B):
+    U, _, Vt = np.linalg.svd(B.T @ A)
+    D = np.diag([1.0, 1.0, np.sign(np.linalg.det(U @ Vt))])
+    return U @ D @ Vt
+
+
+def polar(M):
+    U, _, Vt = np.linalg.svd(M)
+    return U @ np.diag([1.0, 1.0, np.sign(np.linalg.det(U @ Vt))]) @ Vt
+
+
+def combine(cands, max_turn=60.0):
+    if len(cands) == 1:
+        return cands[0]
+    base = cands[0] - cands[0][0]
+    shapes, turns = [base], [np.eye(3)]
+    for H in cands[1:]:
+        rel = H - H[0]
+        R = kabsch(rel[PALM], base[PALM])
+        if np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))) > max_turn:
+            continue
+        shapes.append(rel @ R.T)
+        turns.append(R.T)
+    if len(shapes) == 1:
+        return cands[0]
+    Rm = polar(np.mean(turns, axis=0))
+    return np.mean(shapes, axis=0) @ Rm.T + np.mean([c[0] for c in cands], axis=0)
+
+
+def extract_hands(video, img, fps, mode, progress=None, precise=False):
     """Hand landmarks from crops around both wrists. mode 'smart': extra attempts only on fast / blurry frames,
     'max': every attempt on every frame. img = body pose image landmarks (n, 33, 2) in pixels.
     Returns HL, HR (n, 21, 3) world landmarks (NaN = not found) and a stats dict."""
@@ -113,7 +145,19 @@ def extract_hands(video, img, fps, mode, progress=None):
                 if r is None or not plausible(r[0], REF_LENGTHS):
                     continue
                 if best is None or r[1] > best[1]:
-                    best = (r[0], r[1], r[2], name)
+                    best = (r[0], r[1], r[2], name, im, want2, s2)
+            if best is not None and precise:
+                cands = [best[0]]
+                im, want2 = best[4], best[5]
+                r = detect(det, mp, np.ascontiguousarray(im[:, ::-1]), (OUT - want2[0], want2[1]))
+                if r is not None and plausible(r[0], REF_LENGTHS):
+                    cands.append(r[0] * np.array([-1.0, 1.0, 1.0]))
+                s3 = best[6] * 1.2
+                r = detect(det, mp, crop_at(frame, c[0], c[1], s3), ((w[0] - c[0]) * OUT / s3 + OUT / 2, (w[1] - c[1]) * OUT / s3 + OUT / 2))
+                if r is not None and plausible(r[0], REF_LENGTHS):
+                    cands.append(r[0])
+                stats["tries"] += 2
+                best = (combine(cands),) + best[1:]
             if best is not None:
                 out[side][i] = best[0]
                 lab = stats["labels"][side]
@@ -125,15 +169,15 @@ def extract_hands(video, img, fps, mode, progress=None):
     return out["L"], out["R"], stats
 
 
-def load_hands(video, mode, progress=None):
+def load_hands(video, mode, progress=None, precise=False):
     """Crop-based detections, cached next to the video as <video>.hands_<mode>.npz."""
     import os
-    cache = f"{video}.hands_{mode}.npz"
+    cache = f"{video}.hands2_{mode}{'_hq' if precise else ''}.npz"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache)
         return d["L"], d["R"]
     pose = np.load(video + ".pose.npz")
-    L, R, _ = extract_hands(video, pose["img"], float(pose["fps"]), mode, progress)
+    L, R, _ = extract_hands(video, pose["img"], float(pose["fps"]), mode, progress, precise)
     np.savez(cache, L=L, R=R)
     return L, R
 
@@ -142,7 +186,7 @@ if __name__ == "__main__":
     import time
     vid, mode = sys.argv[1], sys.argv[2]
     t = time.time()
-    L, R = load_hands(vid, mode)
+    L, R = load_hands(vid, mode, precise=len(sys.argv) > 3)
     okL = np.isfinite(L).all(axis=(1, 2))
     okR = np.isfinite(R).all(axis=(1, 2))
     print(f"mode {mode}: L {okL.sum()}/{len(okL)}  R {okR.sum()}/{len(okR)}  time {time.time() - t:.0f}s")

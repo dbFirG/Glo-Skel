@@ -70,7 +70,7 @@ def drop(joints, rot, parts):
     return sorted(gone)
 
 
-OBSERVED, BRIDGED, EASED = 0, 1, 2
+OBSERVED, BRIDGED, EASED, STEPPED = 0, 1, 2, 3
 
 
 def runs(mask):
@@ -88,7 +88,25 @@ def runs(mask):
     return out
 
 
-def fill_gaps(arr, valid, fps, max_short=0.5, hold=6, fade=12):
+def find_cycle(seg, fps):
+    """Period (in frames) of a repeating motion in seg, or None when it is not clearly periodic."""
+    m = len(seg)
+    lo, hi = int(0.3 * fps), min(int(1.6 * fps), m // 2)
+    if hi <= lo:
+        return None
+    x = seg - seg.mean(0)
+    den = (x * x).sum()
+    if den < 1e-6:
+        return None
+    best, lag = 0.0, None
+    for k in range(lo, hi + 1):
+        c = (x[k:] * x[:-k]).sum() / den * m / (m - k)
+        if c > best:
+            best, lag = c, k
+    return lag if best > 0.5 else None
+
+
+def fill_gaps(arr, valid, fps, max_short=0.5, hold=6, fade=12, cycle=False):
     """Frames where a part is not seen. Nothing is invented from nowhere:
     - a short gap (up to max_short seconds) is bridged by a smooth curve that leaves the last seen frame with its
       own speed and arrives at the next one with its speed (cubic Hermite) for gaps up to about 0.27 s, and by a
@@ -114,6 +132,20 @@ def fill_gaps(arr, valid, fps, max_short=0.5, hold=6, fade=12):
     fade_w = lambda dist: np.clip(1 - (dist - hold) / fade, 0, 1)
     for a, b in runs(~valid):
         f = np.arange(a, b)
+        if cycle and a > 0 and b - a > limit:
+            c = a
+            while c > 0 and valid[c - 1]:
+                c -= 1
+            per = find_cycle(unw[c:a], fps) if a - c >= int(0.8 * fps) else None
+            if per:
+                src = a - per + (f - a) % per
+                val = unw[src] + (unw[a - 1] - unw[a - 1 - per]) * np.clip(1 - (f - a) / 6.0, 0, 1)[:, None]
+                if b < n:
+                    t = np.clip((f - (b - 8)) / 8.0, 0, 1)[:, None]
+                    val = val * (1 - t) + unw[b] * t
+                out[a:b] = np.clip(val, lo - margin, hi + margin)
+                kinds[a:b] = STEPPED
+                continue
         if a == 0 or b == n:
             edge = b if a == 0 else a - 1
             dist = np.abs(f - edge)
@@ -153,7 +185,7 @@ def write_fill(path, fill, absent_parts, fps, shift=0.0, duration=None):
     parts = {}
     for name, kinds in fill.items():
         entry = {"seen_percent": round(float((kinds == OBSERVED).mean()) * 100, 1)}
-        for label, code in (("bridged", BRIDGED), ("eased_to_rest", EASED)):
+        for label, code in (("bridged", BRIDGED), ("eased_to_rest", EASED), ("step_continued", STEPPED)):
             rr = []
             for a, b in runs(kinds == code):
                 s, e = a / fps - shift, b / fps - shift
@@ -168,6 +200,7 @@ def write_fill(path, fill, absent_parts, fps, shift=0.0, duration=None):
     with open(path, "w", encoding="utf8", newline="\n") as fh:
         json.dump({"parts": parts, "not_in_frame": absent_parts,
                    "legend": {"bridged": "short gap filled by a smooth curve between the last and the next seen frame",
+                              "step_continued": "long gap of a leg: the last seen walking or running cycle is repeated",
                               "eased_to_rest": "long gap: the pose eases to the rest pose (a guess, not the video)"}},
                   fh, ensure_ascii=False, indent=2)
     return True
@@ -181,6 +214,6 @@ def fill_partial(rot, m, parts, fps, kinds_out):
         kinds = None
         for j in part_joints(p):
             if j in rot:
-                rot[j], kinds = fill_gaps(rot[j], m[p], fps)
+                rot[j], kinds = fill_gaps(rot[j], m[p], fps, cycle=p.startswith('leg'))
         if kinds is not None:
             kinds_out[p] = kinds

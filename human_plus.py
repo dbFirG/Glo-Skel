@@ -83,7 +83,7 @@ def extract_plus(video, progress=None):
     return np.array(HL), np.array(HR), np.array(blend, float), names or [""] * 52, fps
 
 
-def load_plus(video, hands="off", progress=None):
+def load_plus(video, hands="off", progress=None, precise=False):
     cache = video + ".plus.npz"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache, allow_pickle=False)
@@ -93,7 +93,7 @@ def load_plus(video, hands="off", progress=None):
         np.savez(cache, HL=HL, HR=HR, blend=blend, names=np.array(names), fps=fps)
     if hands != "off":
         import hands_detect
-        cL, cR = hands_detect.load_hands(video, hands, progress)
+        cL, cR = hands_detect.load_hands(video, hands, progress, precise)
         n = min(len(HL), len(cL))
         HL, HR, blend = HL[:n].copy(), HR[:n].copy(), blend[:n]
         for H, c in ((HL, cL[:n]), (HR, cR[:n])):
