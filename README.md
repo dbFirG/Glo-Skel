@@ -5,6 +5,8 @@
 Turn a video of a person or an animal into a skeleton animation (`.bvh`) for Blender.
 Everything runs offline on your PC: the neural nets are downloaded once, then no internet is needed.
 
+**[Download for Windows: GloSkel-1.1-win64.zip](https://github.com/dbFirG/Glo-Skel/releases/download/v1.1/GloSkel-1.1-win64.zip)** (unzip, run `GloSkel.exe`). All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+
 ![demo: input video and the resulting skeleton](docs/demo_en.gif)
 
 Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the program wrote
@@ -18,6 +20,8 @@ What is new in 1.1: the skeleton with face and fingers turns 360 degrees, feet d
 A second example, a dance clip, shown as the skeleton only (front and side view):
 
 ![second demo: skeleton, front and side view](docs/demo2_en.gif)
+
+Coming in 1.2 (already in the source code): [video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip, the skeleton over the video and both hands close up (labels in Russian).
 
 ## Run
 
