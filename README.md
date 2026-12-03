@@ -11,6 +11,10 @@ Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the pro
 ([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
 Demo clip: [stock video 9835653 on Pexels](https://www.pexels.com/video/9835653/).
 
+![v1.1](docs/demo_v11_en.gif)
+
+What is new in 1.1: the skeleton with face and fingers turns 360 degrees, feet do not slide.
+
 A second example, a dance clip, shown as the skeleton only (front and side view):
 
 ![second demo: skeleton, front and side view](docs/demo2_en.gif)
