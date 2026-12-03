@@ -13,15 +13,11 @@ Left: the input clip. Right: the skeleton drawn straight from the `.bvh` the pro
 ([examples/runner_in_place.bvh](examples/runner_in_place.bvh), calls in [examples/](examples/README.md)).
 Demo clip: [stock video 9835653 on Pexels](https://www.pexels.com/video/9835653/).
 
-![v1.1](docs/demo_v11_en.gif)
+Dance clip: video, Glo.Skel 1.1 and Glo.Skel 1.2 side by side ([mp4](docs/compare_v11_v12_dance1.mp4), labels in Russian):
 
-What is new in 1.1: the skeleton with face and fingers turns 360 degrees, feet do not slide.
+![video, 1.1 and 1.2 skeleton, both hands close up](docs/compare_v11_v12_dance1.gif)
 
-A second example, a dance clip, shown as the skeleton only (front and side view):
-
-![second demo: skeleton, front and side view](docs/demo2_en.gif)
-
-What is new in 1.2: pick the person in the frame, a precise mode, 22 light animations (blink, talk, breath...) with your own ones, pose from a photo, a clean skeleton with full-body animations, better fingers and fists, step continuation when legs leave the frame. [Video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip (labels in Russian). Details: [reports/v1.2.md](reports/v1.2.md).
+What is new in 1.2: pick the person in the frame, a precise mode, 22 light animations (blink, talk, breath...) with your own ones, pose from a photo, a clean skeleton with full-body animations, better fingers and fists, step continuation when legs leave the frame. [Video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip. Details: [reports/v1.2.md](reports/v1.2.md).
 
 ## Run
 
