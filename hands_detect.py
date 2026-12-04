@@ -176,8 +176,10 @@ def load_hands(video, mode, progress=None, precise=False):
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(video):
         d = np.load(cache)
         return d["L"], d["R"]
+    import video2bvh
     pose = np.load(video + ".pose.npz")
-    L, R, _ = extract_hands(video, pose["img"], float(pose["fps"]), mode, progress, precise)
+    img = video2bvh.unflip(pose["world"], pose["img"], pose["vis"])[1]
+    L, R, _ = extract_hands(video, img, float(pose["fps"]), mode, progress, precise)
     np.savez(cache, L=L, R=R)
     return L, R
 

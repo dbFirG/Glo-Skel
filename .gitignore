@@ -25,3 +25,4 @@ people_cache/
 animations/
 !icon.png
 dist12/
+bench/out/

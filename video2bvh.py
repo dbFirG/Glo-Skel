@@ -26,6 +26,67 @@ for _a, _b in [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15,
     FLIP[_a], FLIP[_b] = _b, _a
 
 
+LR_IDS = list(range(11, 33))
+TORSO = [SH_L, SH_R, HIP_L, HIP_R]
+
+
+def gap(a, b):
+    s = np.linalg.norm(a[SH_L] - a[SH_R]) + np.linalg.norm(a[SH_L] - a[HIP_L]) + 1e-6
+    d = np.linalg.norm(a - b, axis=1)
+    return float(np.mean(d[LR_IDS]) + 3 * np.mean(d[TORSO])) / s
+
+
+def swapped(a, b):
+    return gap(a, b[FLIP]) < gap(a, b)
+
+
+def turned(world, img, vis):
+    """Seen from behind instead of from the front: left and right trade places and so do near and far."""
+    return world[FLIP] * np.array([1.0, 1.0, -1.0]), img[FLIP], vis[FLIP]
+
+
+def unflip(world, img, vis, prior=1e-3, jump=0.7):
+    """The detector sometimes reads a person as seen from behind for a few frames: left and right trade places.
+    The labelling that moves least from frame to frame wins; which way round it goes is what most frames of
+    that stretch said. A missing frame or a jump that neither labelling explains (a fast spin) ends the stretch,
+    since nothing then tells a real turn from a misread."""
+    ok = np.where(np.isfinite(img).all(axis=(1, 2)) & np.isfinite(world).all(axis=(1, 2)))[0]
+    if len(ok) < 3:
+        return world, img, vis
+    world, img0, vis = world.copy(), img, vis.copy()
+    img = img.copy()
+    runs, cur, steps = [], [ok[0]], []
+    for i, j in zip(ok[:-1], ok[1:]):
+        a, b = img0[i], img0[j]
+        step = np.array([[gap(a, b), gap(a, b[FLIP])], [gap(a[FLIP], b), gap(a[FLIP], b[FLIP])]])
+        if j - i > 1 or step.min() > jump:
+            runs.append((cur, steps))
+            cur, steps = [j], []
+            continue
+        steps.append(step)
+        cur.append(j)
+    runs.append((cur, steps))
+    for frames, steps in runs:
+        cost = np.array([0.0, prior])
+        back = []
+        for step in steps:
+            tot = cost[:, None] + step
+            back.append(tot.argmin(0))
+            cost = tot.min(0) + np.array([0.0, prior])
+        s = int(cost.argmin())
+        state = [s]
+        for bk in reversed(back):
+            s = int(bk[s])
+            state.append(s)
+        state = np.array(state[::-1])
+        if state.mean() > 0.5:
+            state = 1 - state
+        for f, s in zip(frames, state):
+            if s:
+                world[f], img[f], vis[f] = turned(world[f], img0[f], vis[f])
+    return world, img, vis
+
+
 def pose_of(res, w, h, mirrored=False):
     vis = res.pose_landmarks and min(res.pose_landmarks[0][k].visibility for k in (SH_L, SH_R))
     if not (res.pose_world_landmarks and vis > 0.5):
@@ -105,6 +166,8 @@ def extract(video, precise=False):
                     mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb[:, ::-1])), ts)
                 other = pose_of(mirror, w, h, True)
                 if got and other:
+                    if swapped(got[1], other[1]):
+                        other = turned(*other)
                     got = tuple((a + b) / 2 for a, b in zip(got, other))
                 else:
                     got = got or other
@@ -153,7 +216,7 @@ def smooth(a, sigma):
 BODY_IDS = [0, 7, 8] + list(range(11, 33))
 
 
-def fuse_xy(world, img, vis):
+def fuse_xy(world, img, vis, depth=None):
     W, I = fill_nan(np.array(world, float)), fill_nan(np.array(img, float))
     wt = (vis[:, BODY_IDS] > 0.5).astype(float)
     few = wt.sum(1) < 6
@@ -170,6 +233,9 @@ def fuse_xy(world, img, vis):
     t = (wt[..., None] * (b - s[:, None, None] * a)).sum(1) / sw
     out = W.copy()
     out[..., :2] = s[:, None, None] * I + t[:, None, :]
+    if depth is not None:
+        import lift3d
+        out = lift3d.place(out, s[:, None] * depth)
     return out
 
 
@@ -733,14 +799,22 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     else:
         d = None
     cached_hq = bool(d["hq"]) if d is not None and "hq" in d.files else False
-    if d is None or "vis" not in d.files or cached_hq != bool(precise):
+    if d is None or "vis" not in d.files or cached_hq != bool(precise) or precise and "lr" not in d.files:
         world, img, fps, w, vis = extract(video, precise)
-        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis, hq=bool(precise))
+        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis, hq=bool(precise), lr=True)
     else:
         world, img, fps, w, vis = d["world"], d["img"], float(d["fps"]), float(d["w"]), d["vis"]
+    world, img, vis = unflip(world, img, vis)
     if photo:
         world, img, vis = still(world), still(img), still(vis)
-    world = adaptive_smooth(fuse_xy(world, img, vis), sigma)
+    lifted = None
+    if precise and not photo:
+        import lift3d
+        if lift3d.ready():
+            import rtm2d
+            img = rtm2d.refine(video, img)
+            lifted = lift3d.depth(video, img)
+    world = adaptive_smooth(fuse_xy(world, img, vis, lifted), sigma)
     img = smooth(fill_nan(np.array(img, float)), sigma)
     s, e = int(start * fps), int(end * fps) if end > 0 else len(world)
     img_all = img

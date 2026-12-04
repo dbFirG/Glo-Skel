@@ -139,7 +139,33 @@ def scan(video, progress=None):
     return enrich(people, len(found)), fps, W, H
 
 
+def inside(a, b):
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return w * h / max(min(area(a), area(b)), 1e-9)
+
+
+def dedupe(people, share=0.7):
+    """A part of one body found as its own track (the upper half, a crouch) is the same person, not a second one."""
+    people = sorted(people, key=lambda p: -np.mean([area(b) for b in p["boxes"].values()]))
+    out = []
+    for p in people:
+        home = None
+        for o in out:
+            common = [f for f in p["boxes"] if f in o["boxes"]]
+            if len(common) >= max(5, 0.3 * min(len(p["boxes"]), len(o["boxes"]))) and np.mean([inside(p["boxes"][f], o["boxes"][f]) for f in common]) > share:
+                home = o
+                break
+        if home:
+            for f, b in p["boxes"].items():
+                home["boxes"].setdefault(f, b)
+        else:
+            out.append(p)
+    return out
+
+
 def enrich(people, n):
+    people = dedupe(people)
     for p in people:
         p["frames"] = len(p["boxes"])
         p["area"] = float(np.mean([area(b) for b in p["boxes"].values()]))
