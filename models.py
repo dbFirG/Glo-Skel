@@ -5,6 +5,7 @@ import urllib.request
 from paths import MODELS_DIR, VERSION
 
 GOOGLE = "https://storage.googleapis.com/mediapipe-models/"
+OWN = "https://github.com/dbFirG/Glo-Skel/releases/download/models-1/"
 
 MODELS = {
     "pose": ("pose_landmarker_heavy.task", 30664242, None,
@@ -20,6 +21,10 @@ MODELS = {
     "animal": ("rtm_animal_fp16.onnx", 54921477,
                "401a657ea5aefcef95ebf321fe62906fb9d9322a484e26dd2bb0b4f49438a91f",
                "https://huggingface.co/mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO/resolve/main/rtm_animal_fp16.onnx"),
+    "rtmpose": ("rtmpose_m_halpe26.onnx", 55685444,
+                "26f3a19e61304a600dfb82d1001d41d24343b89fc70a33ffc84657e0b0bf2ecf", OWN + "rtmpose_m_halpe26.onnx"),
+    "motionbert": ("motionbert_lite.npz", 64079984,
+                   "7688786951d0babbb7490f81f9f91ef9be0a24c36f3305e07f060c089d65daea", OWN + "motionbert_lite.npz"),
 }
 
 

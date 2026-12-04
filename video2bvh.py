@@ -40,6 +40,9 @@ def swapped(a, b):
     return gap(a, b[FLIP]) < gap(a, b)
 
 
+APART = 1.5
+
+
 def turned(world, img, vis):
     """Seen from behind instead of from the front: left and right trade places and so do near and far."""
     return world[FLIP] * np.array([1.0, 1.0, -1.0]), img[FLIP], vis[FLIP]
@@ -137,6 +140,10 @@ def photo_clip(path):
 
 
 def extract(video, precise=False):
+    """precise: each frame is also read mirrored, the two readings are put on the same left/right and averaged.
+    Readings further apart than APART (in torso sizes, see gap) are two different poses, not one pose seen twice,
+    and their average is neither: then the plain reading is kept. This happens when the body is cut by the frame
+    edge and the mirrored reading makes up the missing half."""
     import mediapipe as mp
     from mediapipe.tasks import python as mpp
     from mediapipe.tasks.python import vision
@@ -168,7 +175,8 @@ def extract(video, precise=False):
                 if got and other:
                     if swapped(got[1], other[1]):
                         other = turned(*other)
-                    got = tuple((a + b) / 2 for a, b in zip(got, other))
+                    if gap(got[1], other[1]) < APART:
+                        got = tuple((a + b) / 2 for a, b in zip(got, other))
                 else:
                     got = got or other
             if got:
@@ -799,9 +807,9 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     else:
         d = None
     cached_hq = bool(d["hq"]) if d is not None and "hq" in d.files else False
-    if d is None or "vis" not in d.files or cached_hq != bool(precise) or precise and "lr" not in d.files:
+    if d is None or "vis" not in d.files or cached_hq != bool(precise) or precise and "apart" not in d.files:
         world, img, fps, w, vis = extract(video, precise)
-        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis, hq=bool(precise), lr=True)
+        np.savez(cache, world=world, img=img, fps=fps, w=w, vis=vis, hq=bool(precise), apart=APART)
     else:
         world, img, fps, w, vis = d["world"], d["img"], float(d["fps"]), float(d["w"]), d["vis"]
     world, img, vis = unflip(world, img, vis)

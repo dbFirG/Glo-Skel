@@ -1,24 +1,20 @@
-import os
-
 import numpy as np
 
-from paths import MODELS_DIR
+import models
 
-WEIGHTS = os.path.join(MODELS_DIR, "motionbert", "motionbert_lite.npz")
 CLIP = 243
 H36M_L, H36M_R = [4, 5, 6, 11, 12, 13], [1, 2, 3, 14, 15, 16]
 _P = None
 
 
 def ready():
-    import rtm2d
-    return os.path.isfile(WEIGHTS) and os.path.isfile(rtm2d.ONNX)
+    return models.is_ok("rtmpose") and models.is_ok("motionbert")
 
 
 def weights():
     global _P
     if _P is None:
-        _P = {k: v.astype(np.float32) for k, v in np.load(WEIGHTS).items()}
+        _P = {k: v.astype(np.float32) for k, v in np.load(models.path("motionbert")).items()}
     return _P
 
 

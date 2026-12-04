@@ -3,9 +3,8 @@ import os
 import cv2
 import numpy as np
 
-from paths import MODELS_DIR
+import models
 
-ONNX = os.path.join(MODELS_DIR, "rtmpose", "end2end.onnx")
 W_IN, H_IN = 192, 256
 MEAN = np.array([123.675, 116.28, 103.53], np.float32)
 STD = np.array([58.395, 57.12, 57.375], np.float32)
@@ -26,7 +25,7 @@ def boxes(img):
 def detect(video, img):
     """Halpe-26 points (x, y, score) per frame with RTMPose-m, inside the box MediaPipe found."""
     import onnxruntime as ort
-    sess = ort.InferenceSession(ONNX, providers=["CPUExecutionProvider"])
+    sess = ort.InferenceSession(models.path("rtmpose"), providers=["CPUExecutionProvider"])
     bx = boxes(img)
     cap = cv2.VideoCapture(video)
     out = np.zeros((len(img), 26, 3))
