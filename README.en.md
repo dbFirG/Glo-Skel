@@ -1,4 +1,4 @@
-# Glo.Skel 1.2
+# Glo.Skel 1.3
 
 **English** | [Русский](README.md)
 
@@ -7,13 +7,13 @@ Everything runs offline on your PC: the neural nets are downloaded once, then no
 
 ## Where to download
 
-1. Open the release: **[Download Glo.Skel 1.2 for Windows (GloSkel-1.2-win64.zip, about 290 MB)](https://github.com/dbFirG/Glo-Skel/releases/download/v1.2/GloSkel-1.2-win64.zip)**. All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
+1. Open the release: **[Download Glo.Skel 1.3 for Windows (GloSkel-1.3-win64.zip, about 440 MB)](https://github.com/dbFirG/Glo-Skel/releases/download/v1.3/GloSkel-1.3-win64.zip)**. All versions: [Releases](https://github.com/dbFirG/Glo-Skel/releases).
 2. Unzip it to any folder.
 3. Run `GloSkel.exe`. No Python needed, the neural nets are already in the `models` folder.
 4. If Windows shows "Windows protected your PC": click "More info", then "Run anyway" (the program is not signed with a certificate).
 5. Pick a video or a photo (Enter on the "Video" row), press "Start". Open the finished `.bvh` in Blender: File > Import > Motion Capture (.bvh).
 
-Needs Windows 10 or 11, 64-bit, about 1 GB of free space; a graphics card is not required. It also runs from source, see the "Run" section.
+Needs Windows 10 or 11, 64-bit, about 1.5 GB of free space; a graphics card is not required. It also runs from source, see the "Run" section.
 
 ![demo: input video and the resulting skeleton](docs/demo_en.gif)
 
@@ -25,11 +25,13 @@ Dance clip: video, Glo.Skel 1.1 and Glo.Skel 1.2 side by side ([mp4](docs/compar
 
 ![video, 1.1 and 1.2 skeleton, both hands close up](docs/compare_v11_v12_dance1.gif)
 
+What is new in 1.3: more accurate from side and angled shots, the left/right mix-up is fixed, the precise mode now also uses RTMPose-m and MotionBERT-Lite (already in the `models` folder), and the torso no longer collapses when the person is half out of the frame. 1.2 vs 1.3: [tai chi at an angle](docs/compare_v12_v13_taichi.mp4), [fast turn](docs/compare_v12_v13_turn.mp4) (labels in Russian). To be honest: on real clips the difference is mostly visible on the turn. Details and numbers: [reports/v1.3.md](reports/v1.3.md) (in Russian).
+
 What is new in 1.2: pick the person in the frame, a precise mode, 22 light animations (blink, talk, breath...) with your own ones, pose from a photo, a clean skeleton with full-body animations, better fingers and fists, step continuation when legs leave the frame. [Video comparing 1.1 and 1.2](docs/compare_v11_v12_dance1.mp4) on a dance clip. Details: [reports/v1.2.md](reports/v1.2.md).
 
 ## Run
 
-**exe (Windows):** download `GloSkel-1.2-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
+**exe (Windows):** download `GloSkel-1.3-win64.zip` from [Releases](https://github.com/dbFirG/Glo-Skel/releases), unzip, run `GloSkel.exe`.
 
 **From source** (Python 3.10+):
 
@@ -38,7 +40,7 @@ pip install -r requirements.txt
 python tui.py
 ```
 
-On every start the program checks the models in `models/` and downloads the missing ones (about 113 MB in total).
+On every start the program checks the models in `models/` and downloads the missing ones (about 227 MB in total).
 Put videos next to the program or pick any file with Enter on the "Video" row.
 Then in Blender: File > Import > Motion Capture (.bvh).
 
