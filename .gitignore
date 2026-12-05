@@ -26,3 +26,7 @@ animations/
 !icon.png
 dist12/
 bench/out/
+
+electron/node_modules/
+electron/dist/
+gemx/

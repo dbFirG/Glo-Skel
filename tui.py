@@ -109,6 +109,8 @@ EN = {
     'обычная': 'normal',
     'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.': 'Precision: high averages the frame and its mirror image, the pose is cleaner and bones steadier, but pose search takes about twice as long.',
     'авто (самый крупный)': 'auto (the biggest)',
+    'все люди, отдельный файл на каждого': 'everyone, a separate file for each person',
+    'все': 'everyone',
     '№ {n} слева направо': 'No. {n} from the left',
     'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.': 'Person in frame: with several people pick whom to follow. Enter shows a frame with numbers.',
     'Ищу людей в кадре…': 'Looking for people in the frame…',
@@ -118,7 +120,7 @@ EN = {
     'Запустить конвертацию выбранного видео (клавиша R).': 'Start converting the selected video (key R).',
     'Открыть папку программы с результатами.': 'Open the program folder with the results.',
     'Удалить кэш поз (повторный запуск станет дольше).': 'Delete the pose cache (the next run will take longer).',
-    'Язык, тема, облако NVIDIA и видео-инструкция.': 'Language, theme, NVIDIA cloud and the video tutorial.',
+    'Язык, облако NVIDIA и видео-инструкция.': 'Language, NVIDIA cloud and the video tutorial.',
     'Наш Телеграм-канал.': 'Our Telegram channel.',
     'Выход (клавиша Q).': 'Quit (key Q).',
     'Источник': 'Source',
@@ -307,7 +309,6 @@ EN = {
     'Правая задняя лапа': 'Back right leg',
     ' Настройки программы ': ' App settings ',
     'Язык': 'Language',
-    'Тема': 'Theme',
     'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': 'Videos from the program folder. ◄ ► to browse, Enter: pick any file.',
 }
 ZH = {
@@ -346,6 +347,8 @@ ZH = {
     'обычная': '普通',
     'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.': '精度：高精度会对画面及其镜像取平均，姿态更干净、骨骼更稳，但姿态检测约慢一倍。',
     'авто (самый крупный)': '自动（最大的）',
+    'все люди, отдельный файл на каждого': '所有人，每人一个文件',
+    'все': '所有人',
     '№ {n} слева направо': '从左数第 {n} 位',
     'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.': '画面中的人物：有多人时选择跟随谁。按 Enter 显示带编号的画面。',
     'Ищу людей в кадре…': '正在查找画面中的人物…',
@@ -355,7 +358,7 @@ ZH = {
     'Запустить конвертацию выбранного видео (клавиша R).': '开始转换所选视频（R 键）。',
     'Открыть папку программы с результатами.': '打开存放结果的程序文件夹。',
     'Удалить кэш поз (повторный запуск станет дольше).': '删除姿态缓存（下次运行会更慢）。',
-    'Язык, тема, облако NVIDIA и видео-инструкция.': '语言、主题、NVIDIA 云端和视频教程。',
+    'Язык, облако NVIDIA и видео-инструкция.': '语言、NVIDIA 云端和视频教程。',
     'Наш Телеграм-канал.': '我们的 Telegram 频道。',
     'Выход (клавиша Q).': '退出（Q 键）。',
     'Источник': '来源',
@@ -539,7 +542,6 @@ ZH = {
     'Правая задняя лапа': '右后腿',
     ' Настройки программы ': ' 程序设置 ',
     'Язык': '语言',
-    'Тема': '主题',
     'Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.': '程序文件夹里的视频。◄ ► 翻页，回车：选择任意文件。',
     'Анимации': '动画',
     'включено: {n}': '已开启：{n}',
@@ -566,16 +568,10 @@ ZH = {
 DICTS ={"en": EN, "zh": ZH}
 LANGS = [("ru", "Русский"), ("en", "English"), ("zh", "中文")]
 
-THEMES = [
-    ("neon", "Неон", ("#7dd3fc", "#c084fc", "#4ade80", "#f87171", "#fbbf24", "#f472b6", "#1e1b2e")),
-    ("ocean", "Океан", ("#38bdf8", "#2dd4bf", "#86efac", "#fb7185", "#fde047", "#a5b4fc", "#0f2433")),
-    ("sunset", "Закат", ("#fb923c", "#f472b6", "#a3e635", "#f87171", "#fde047", "#fda4af", "#2e1a1a")),
-    ("matrix", "Матрица", ("#4ade80", "#22c55e", "#bef264", "#f87171", "#facc15", "#86efac", "#0d2414")),
-    ("mono", "Моно", ("#e5e7eb", "#9ca3af", "#e5e7eb", "#f87171", "#d1d5db", "#d1d5db", "#262626")),
-]
+PALETTE = ("#7dd3fc", "#c084fc", "#4ade80", "#f87171", "#fbbf24", "#f472b6", "#1e1b2e")
 ACCENT = ACCENT2 = OK = BAD = WARN = PINK = HL = ""
 
-cfg = {"lang": None, "theme": "neon", "nv_on": False, "nv_key": "", "nv_func": "", "last": {}}
+cfg = {"lang": None, "nv_on": False, "nv_key": "", "nv_func": "", "last": {}}
 LAST_KEYS = ["loop", "foot", "hands", "who", "move", "bob", "sigma", "fps", "split", "fmt", "parts", "person", "hq", "anims", "anim_k"]
 
 RU_LANGS = {"ru", "be", "uk", "kk"}
@@ -626,8 +622,7 @@ def tf(s, **kw):
 
 def apply_theme():
     global ACCENT, ACCENT2, OK, BAD, WARN, PINK, HL
-    pal = dict((k, v) for k, _, v in THEMES).get(cfg["theme"], THEMES[0][2])
-    ACCENT, ACCENT2, OK, BAD, WARN, PINK, HL = pal
+    ACCENT, ACCENT2, OK, BAD, WARN, PINK, HL = PALETTE
 
 
 def load_cfg():
@@ -805,6 +800,8 @@ def hands_value():
 def person_value():
     if not st["person"]:
         return Text(tr("авто (самый крупный)"))
+    if st["person"] > MAX_PERSON:
+        return Text(tr("все люди, отдельный файл на каждого"), style=ACCENT2)
     return Text(tf("№ {n} слева направо", n=st["person"]), style=ACCENT2)
 
 
@@ -882,7 +879,7 @@ def actions_panel(sel):
     return Panel(t, box=box.ROUNDED, border_style=ACCENT2, padding=(0, 1), width=WIDTH)
 
 
-HINTS = ['Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.', 'Что в кадре: человек (базовый или с пальцами и лицом), животное, только лицо или чистый скелет без видео (он играет анимации из окна «Бог анимаций», длина в строке «Конец»).', '«На месте» для бега на месте и циклов; «с перемещением» как в видео.', 'Подпрыгивание: оставить естественное покачивание таза или убрать.', 'Бесшовный цикл: анимация без шва, годится для бега на месте.', 'Без скольжения ног: ход считается от опорных ног.', 'Сглаживание: больше значит плавнее, но теряются резкие движения.', 'FPS анимации: как в видео или 24, 25, 30, 60.', 'Начало отрезка, сек. ◄ ► шаг 0,5.', 'Конец отрезка, сек. 0 значит до конца видео.', 'Обработать подряд все видео из папки программы.', 'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.', 'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.', 'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.', 'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.', 'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.', 'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.', 'Анимации: бог анимаций с кучей лёгких анимаций (дыхание, кивки, зевота…) и своими. Enter или D открывает окно.', 'Формат файла: BVH, GLB (glTF) или оба.', 'Запустить конвертацию выбранного видео (клавиша R).', 'Открыть папку программы с результатами.', 'Удалить кэш поз (повторный запуск станет дольше).', 'Язык, тема, облако NVIDIA и видео-инструкция.', 'Наш Телеграм-канал.', 'Выход (клавиша Q).']
+HINTS = ['Видео из папки программы. ◄ ► листать, Enter: выбрать любой файл.', 'Что в кадре: человек (базовый или с пальцами и лицом), животное, только лицо или чистый скелет без видео (он играет анимации из окна «Бог анимаций», длина в строке «Конец»).', '«На месте» для бега на месте и циклов; «с перемещением» как в видео.', 'Подпрыгивание: оставить естественное покачивание таза или убрать.', 'Бесшовный цикл: анимация без шва, годится для бега на месте.', 'Без скольжения ног: ход считается от опорных ног.', 'Сглаживание: больше значит плавнее, но теряются резкие движения.', 'FPS анимации: как в видео или 24, 25, 30, 60.', 'Начало отрезка, сек. ◄ ► шаг 0,5.', 'Конец отрезка, сек. 0 значит до конца видео.', 'Обработать подряд все видео из папки программы.', 'Кисти: «умный» режим ищет руки отдельной моделью, точнее, но дольше.', 'Части тела: сохранить только выбранные части (лицо, руки, ноги…). Enter открывает раздел.', 'Предмет в руке: чашка, меч или своя модель. Enter открывает раздел.', 'Сборка персонажа: лицо, тело и пальцы из разных видео. Enter открывает раздел.', 'Человек в кадре: если людей несколько, выберите кого вести. Enter показывает кадр с номерами.', 'Точность: высокая усредняет кадр и его зеркальное отражение, поза чище и кости ровнее, но поиск позы идёт вдвое дольше.', 'Анимации: бог анимаций с кучей лёгких анимаций (дыхание, кивки, зевота…) и своими. Enter или D открывает окно.', 'Формат файла: BVH, GLB (glTF) или оба.', 'Запустить конвертацию выбранного видео (клавиша R).', 'Открыть папку программы с результатами.', 'Удалить кэш поз (повторный запуск станет дольше).', 'Язык, облако NVIDIA и видео-инструкция.', 'Наш Телеграм-канал.', 'Выход (клавиша Q).']
 GROUPS = {0: 'Источник', 2: 'Движение и вид', 7: 'Время и частота', 11: 'Дополнительно', 18: 'Вывод'}
 
 
@@ -1164,7 +1161,7 @@ def parts_panel(sel):
 
 
 def prog_rows():
-    return ["lang", "theme", "nv_on", "nv_key", "nv_help", "back"]
+    return ["lang", "nv_on", "nv_key", "nv_help", "back"]
 
 
 def nv_state():
@@ -1177,21 +1174,11 @@ def prog_panel(sel):
     t.add_column(width=2)
     t.add_column(width=18)
     t.add_column(ratio=1)
-    swatch = Text()
-    for key, _, pal in THEMES:
-        cur = key == cfg["theme"]
-        swatch.append("[" if cur else " ", style="bold")
-        swatch.append("██", style=pal[0])
-        swatch.append("██", style=pal[1])
-        swatch.append("]" if cur else " ", style="bold")
-        swatch.append(" ")
     for i, row in enumerate(prog_rows()):
         on = i == sel
         mark = Text("▌", style=f"bold {ACCENT2}") if on else Text(" ")
         if row == "lang":
             lab, val = tr("Язык"), Text(dict(LANGS)[lang()])
-        elif row == "theme":
-            lab, val = tr("Тема"), swatch
         elif row == "nv_on":
             lab, val = tr("Глубина и ход"), (Text(tr("облако NVIDIA"), style=f"bold {OK}") if cfg["nv_on"] else Text(tr("офлайн"), style="dim"))
         elif row == "nv_key":
@@ -1206,7 +1193,7 @@ def prog_panel(sel):
             lab, val = "", Text(tr("► Видео: как получить и вставить ключ NVIDIA"), style=f"bold {ACCENT2}")
         else:
             lab, val = "", Text(tr("← Назад"))
-        if on and row in ("lang", "theme", "nv_on"):
+        if on and row in ("lang", "nv_on"):
             val = Text.assemble(("◄ ", ACCENT2), val, (" ►", ACCENT2))
         t.add_row(mark, Text(lab, style=f"bold {ACCENT}" if on else ""), val, style=f"on {HL}" if on else "")
     note = Text(tr("Облако NVIDIA (3D Body Pose) улучшает ход вперёд-назад. Нужен свой ключ с build.nvidia.com и ffmpeg; "
@@ -1503,7 +1490,7 @@ def visibility_notes():
         lines.append(tr("Ход и глубина из облака NVIDIA.") if rep_["cloud"] == "ok"
                      else tf("Облако не сработало, использован офлайн-расчёт: {e}", e=rep_["cloud"]))
     if rep_.get("people", 1) > 1:
-        lines.append(tf("В кадре людей: {n}. Выбран: {w}.", n=rep_["people"], w=tr("самый крупный") if not st["person"] else st["person"]))
+        lines.append(tf("В кадре людей: {n}. Выбран: {w}.", n=rep_["people"], w=tr("все") if st["person"] > MAX_PERSON else tr("самый крупный") if not st["person"] else st["person"]))
     if rep_["absent"]:
         lines.append(tf("Не в кадре, кости не созданы: {p}", p=", ".join(tr(PART_NAMES[x]) for x in rep_["absent"])))
     if rep_["partial"]:
@@ -1541,7 +1528,7 @@ def job(vids):
                                                   st["start"], st["end"], FPS[st["fps"]],
                                                   st["loop"], st["foot"], st["who"] in (1, 2), st["who"] == 2,
                                                   keys, st["split"], HANDS[st["hands"]], build_prop(), False,
-                                                  bool(cfg["nv_on"] and nv_state()[0]), st["person"], st["hq"], chosen, st["anim_k"]))
+                                                  bool(cfg["nv_on"] and nv_state()[0]), video2bvh.ALL_PEOPLE if st["person"] > MAX_PERSON else st["person"], st["hq"], chosen, st["anim_k"]))
         if not done:
             st["busy"] = False
             return
@@ -1648,7 +1635,7 @@ def change(sel, k, vids):
                 st["busy"], st["t0"] = True, time.time()
                 threading.Thread(target=person_preview, args=(vids,), daemon=True).start()
         else:
-            st["person"] = (st["person"] + d) % (MAX_PERSON + 1)
+            st["person"] = (st["person"] + d) % (MAX_PERSON + 2)
     elif sel == PRECISE_ROW:
         st["hq"] = not st["hq"]
     elif sel == ANIM_ROW:
@@ -1684,10 +1671,6 @@ def prog_action(row, k):
     if row == "lang":
         i = [c for c, _ in LANGS].index(lang())
         cfg["lang"] = LANGS[(i + d) % len(LANGS)][0]
-    elif row == "theme":
-        i = [t for t, _, _ in THEMES].index(cfg["theme"])
-        cfg["theme"] = THEMES[(i + d) % len(THEMES)][0]
-        apply_theme()
     elif row == "nv_on":
         if not cfg["nv_on"] and not nv_state()[0]:
             say(tr("Сначала введите ключ."), "err")

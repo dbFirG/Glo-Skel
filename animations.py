@@ -424,6 +424,28 @@ def read_custom(folder):
         elif ext.lower() == ".bvh":
             out.append({"id": "file:" + f, "name": (stem, stem, stem), "desc": ("BVH",) * 3, "custom": True,
                         "path": path, "kind": "bvh", "spec": None})
+        elif os.path.isdir(path):
+            out.extend(read_pack(path, f))
+    return out
+
+
+def read_pack(path, sub):
+    try:
+        meta = json.load(open(os.path.join(path, "pack.json"), encoding="utf8"))
+    except (OSError, ValueError):
+        return []
+    pname = meta.get("name") or {}
+    pdesc = (str(pname.get("ru", sub)), str(pname.get("en", sub)), str(pname.get("zh", sub)))
+    out = []
+    for a in meta.get("animations", []):
+        file = os.path.basename(str(a.get("file", "")))
+        full = os.path.join(path, file)
+        if not file.lower().endswith(".bvh") or not os.path.isfile(full):
+            continue
+        nm = a.get("name") or {}
+        stem = os.path.splitext(file)[0]
+        out.append({"id": "file:" + sub + "/" + file, "name": (str(nm.get("ru", stem)), str(nm.get("en", stem)), str(nm.get("zh", stem))),
+                    "desc": pdesc, "custom": True, "path": full, "kind": "bvh", "spec": None, "pack": sub, "absolute": True})
     return out
 
 
@@ -442,7 +464,7 @@ def catalog(folder):
             by[i]["group"] = gi
             items.append(by[i])
     for x in read_custom(folder):
-        x["group"] = len(GROUPS)
+        x["group"] = len(GROUPS) + (1 if x.get("pack") else 0)
         items.append(x)
     return items
 
@@ -466,17 +488,24 @@ def run_json(c, spec):
             c.root(ax, float(o.get("offset", 0)) + float(o.get("amp", 0.01)) * np.sin(TAU * float(o.get("freq", 0.3)) * c.t + float(o.get("phase", 0))))
 
 
-def run_bvh(c, path):
+def run_bvh(c, path, absolute=False):
     import formats
     joints, data, dt = formats.parse_bvh(path)
     if len(data) < 2:
         return
     col, dur = 0, dt * (len(data) - 1)
     src_t = np.arange(len(data)) * dt
+    if absolute:
+        dur = dt * len(data)
     wrap = np.mod(c.t, max(dur, 1e-6))
+    series_at = (lambda y: np.interp(wrap, src_t, y, period=dur)) if absolute else (lambda y: np.interp(wrap, src_t, y))
     for j in joints:
         ch = j["chan"]
         if any(x.endswith("position") for x in ch):
+            if absolute and j["parent"] < 0:
+                for k, ax in enumerate("xyz"):
+                    ci = {"x": 0, "y": 1, "z": 2}[ax]
+                    c.pos[:, ci] = (1 - c.k) * c.pos[:, ci] + c.k * series_at(data[:, col + k])
             col += 3
         names = [x[0] for x in ch if x.endswith("rotation")]
         block = data[:, col:col + 3]
@@ -486,7 +515,10 @@ def run_bvh(c, path):
         for axis_col, letter in enumerate("ZXY"):
             if letter in names:
                 series = block[:, names.index(letter)]
-                c.rot[j["name"]][:, axis_col] += c.k * np.interp(wrap, src_t, series - series[0])
+                if absolute:
+                    c.rot[j["name"]][:, axis_col] = (1 - c.k) * c.rot[j["name"]][:, axis_col] + c.k * series_at(series)
+                else:
+                    c.rot[j["name"]][:, axis_col] += c.k * series_at(series - series[0])
 
 
 def apply(rot, pos, blend, names, fps, ids, strength=1.0, folder=None, joints=None, full=False):
@@ -496,19 +528,26 @@ def apply(rot, pos, blend, names, fps, ids, strength=1.0, folder=None, joints=No
     custom = {x["id"]: x for x in read_custom(folder)} if folder else {}
     done = []
     ctl = {} if full and joints is not None else None
+    later = []
     for i in ids:
+        if ctl is not None and i in custom and custom[i].get("absolute"):
+            later.append(i)
+            continue
         c = Ctx(rot, pos, blend, names, fps, strength, zlib.crc32(i.encode()), ctl)
         if i in FUNCS:
             FUNCS[i](c)
         elif i in custom:
             item = custom[i]
-            run_json(c, item["spec"]) if item["kind"] == "json" else run_bvh(c, item["path"])
+            run_json(c, item["spec"]) if item["kind"] == "json" else run_bvh(c, item["path"], item.get("absolute", False))
         else:
             continue
         done.append(i)
     if ctl is not None:
         import fullbody
         fullbody.solve(joints, rot, pos, ctl)
+    for i in later:
+        run_bvh(Ctx(rot, pos, blend, names, fps, strength, zlib.crc32(i.encode()), None), custom[i]["path"], True)
+        done.append(i)
     return done
 
 

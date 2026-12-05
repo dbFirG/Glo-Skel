@@ -11,6 +11,7 @@ MAX_POSES = 4
 GAP = 20
 KEEP_PRESENCE = 0.2
 KEEP_AREA = 0.2
+LAST_CROP = None
 
 
 def cache_dir(video):
@@ -203,20 +204,23 @@ def grow(b, k, W, H):
 def isolate(video, person=0, progress=None):
     """Path of a clip that holds only the chosen person (others painted grey, frame cropped to them).
     The original path is returned when there is nobody else worth separating."""
+    global LAST_CROP
     people, fps, W, H = scan(video, progress)
+    LAST_CROP = (0, 0, W, H)
     if len(people) < 2:
         return video, 1
     pick = choose(people, person)
     idx = people.index(pick) + 1
     out = os.path.join(cache_dir(video), f"{os.path.splitext(os.path.basename(video))[0]}.person{idx}.mp4")
     meta = os.path.join(cache_dir(video), os.path.basename(video) + ".people.json")
-    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(meta):
-        return out, len(people)
     allb = np.array(list(pick["boxes"].values()))
     box = grow((allb[:, 0].min(), allb[:, 1].min(), allb[:, 2].max(), allb[:, 3].max()), 0.12, W, H)
     x0, y0 = int(box[0]) // 2 * 2, int(box[1]) // 2 * 2
     x1, y1 = max(x0 + 64, int(box[2]) // 2 * 2), max(y0 + 64, int(box[3]) // 2 * 2)
     x1, y1 = min(x1, int(W) // 2 * 2), min(y1, int(H) // 2 * 2)
+    LAST_CROP = (x0, y0, W, H)
+    if os.path.exists(out) and os.path.getsize(out) > 4096 and os.path.getmtime(out) >= os.path.getmtime(meta):
+        return out, len(people)
     cap = cv2.VideoCapture(video)
     vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (x1 - x0, y1 - y0))
     others = [p for p in people if p is not pick]
@@ -237,7 +241,7 @@ def isolate(video, person=0, progress=None):
             g = grow(b, 0.1, W, H)
             sl = (slice(int(g[1]), int(g[3])), slice(int(g[0]), int(g[2])))
             fr[sl] = src[sl]
-        vw.write(fr[y0:y1, x0:x1])
+        vw.write(np.ascontiguousarray(fr[y0:y1, x0:x1]))
         f += 1
         if progress and f % 10 == 0:
             progress(f, f)

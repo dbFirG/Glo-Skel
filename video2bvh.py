@@ -41,6 +41,7 @@ def swapped(a, b):
 
 
 APART = 1.5
+ALL_PEOPLE = -1
 
 
 def turned(world, img, vis):
@@ -596,7 +597,7 @@ def head_direction(P, vis):
     return unit(wn[:, None] * up1 + (1 - wn[:, None]) * up0)
 
 
-def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False, vis=None, fps=30.0):
+def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False, vis=None, fps=30.0, scene=None):
     n = len(world)
     P = world.copy()
     P[..., 1] *= -1
@@ -696,10 +697,12 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False,
     himg = (img[:, HIP_L] + img[:, HIP_R]) / 2
     simg = (img[:, SH_L] + img[:, SH_R]) / 2
     torso_px = smooth(np.maximum(np.linalg.norm(simg - himg, axis=1), 1e-3), 5)
-    focal = 0.87 * width
+    full_w, crop_x = (width, 0.0) if scene is None else (scene["crop"][2], scene["crop"][0])
+    focal = 0.87 * full_w
     depth = focal * ln["torso"] / torso_px
     pos = np.zeros((n, 3))
-    pos[:, 0] = (himg[:, 0] - width / 2) * depth / focal
+    pos[:, 0] = (himg[:, 0] + crop_x - full_w / 2) * depth / focal
+    start_x, start_z = pos[0, 0], -depth[0]
     pos[:, 0] -= pos[0, 0]
     pos[:, 2] = depth[0] - depth
     bob = -(himg[:, 1] - smooth(himg[:, 1], 15)) * depth / focal
@@ -710,6 +713,11 @@ def build(world, img, width, foot_lock=False, plus=None, names=None, hair=False,
         rel = np.stack([P[:, f[0]][:, [0, 2]] - hc[:, [0, 2]] for f in feet], 1)
         fy = np.stack([P[:, f, 1].min(1) for f in feet], 1)
         pos[:, [0, 2]], LAST_REPORT["foot_lock"] = lock_travel(rel, fy, hc[:, 1], pos[:, [0, 2]], fps)
+    if scene is not None:
+        if scene["origin"] is None:
+            scene["origin"] = (start_x, start_z)
+        pos[:, 0] += start_x - scene["origin"][0]
+        pos[:, 2] += start_z - scene["origin"][1]
     for j in joints:
         if j[0] in "LR" and any(t in j for t in ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")):
             rot[j] = despike(rot[j], 7, 2.0)
@@ -788,9 +796,30 @@ def write_bvh(path, joints, rot, pos, fps):
         fh.write("\n".join(out) + "\n")
 
 
+def convert_everyone(args):
+    """One skeleton file per person found in the clip (left to right): the same settings for each of them."""
+    video = args["video"]
+    count = 1
+    if not is_photo(video):
+        import people
+        count = max(1, len(people.scan(video)[0]))
+    results = []
+    place = {"origin": None} if count > 1 else None
+    for i in range(1, count + 1) if count > 1 else [0]:
+        one = dict(args, person=i, scene=place)
+        if args["out"]:
+            one["out"] = os.path.splitext(args["out"])[0] + (f"_person{i}" if i else "") + os.path.splitext(args["out"])[1]
+        results.append(convert(**one))
+    LAST_REPORT["people"] = count
+    return results[0][0], min(r[1] for r in results), results[0][2], [f for r in results for f in r[3]]
+
+
 def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=False,
             start=0.0, end=0.0, out_fps=0.0, loop=False, foot_lock=False, plus=False, hair=False,
-            parts=None, split=False, hands="off", prop=None, keep_all=False, cloud=False, person=0, precise=False, anims=None, anim_k=1.0):
+            parts=None, split=False, hands="off", prop=None, keep_all=False, cloud=False, person=0, precise=False, anims=None, anim_k=1.0, scene=None):
+    args = dict(locals())
+    if person == ALL_PEOPLE:
+        return convert_everyone(args)
     out = out or os.path.splitext(video)[0] + (f"_person{person}" if person else "") + ".bvh"
     LAST_REPORT["people"] = 1
     photo = is_photo(video)
@@ -799,6 +828,8 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     try:
         import people
         video, LAST_REPORT["people"] = people.isolate(video, person)
+        if scene is not None:
+            scene["crop"] = people.LAST_CROP
     except Exception as e:
         print(f"Could not separate people, using the whole frame: {e}")
     cache = video + ".pose.npz"
@@ -844,7 +875,7 @@ def convert(video, out=None, sigma=1.5, lock_x=False, lock_z=False, lock_bob=Fal
     gone = [] if keep_all else visibility.absent(pm)
     if "legL" in gone and "legR" in gone:
         foot_lock = False
-    joints, rot, pos = build(world, img, w, foot_lock, extra, names, hair, vis, fps)
+    joints, rot, pos = build(world, img, w, foot_lock, extra, names, hair, vis, fps, scene if scene is not None and "crop" in scene else None)
     LAST_REPORT["cloud"] = None
     if cloud:
         try:
@@ -964,12 +995,15 @@ def main():
     ap.add_argument("--cloud", action="store_true", help="hip travel from the NVIDIA 3D Body Pose cloud API (NVIDIA_API_KEY, NVIDIA_FUNCTION_ID)")
     ap.add_argument("--format", choices=["bvh", "glb", "bvh+glb"], default="bvh", help="output file format")
     ap.add_argument("--person", type=int, default=0, help="who to follow when several people are in the frame: 1, 2... from left to right (0 = the biggest)")
+    ap.add_argument("--all-people", action="store_true", help="a separate skeleton file for every person in the frame (person1, person2... left to right)")
     ap.add_argument("--precise", action="store_true", help="two passes (the frame and its mirror image) averaged: steadier, truer limbs, about twice as slow")
     ap.add_argument("--anim", default="", help="comma list of light animations to add (breath,blink,talk,nod,... or file:name.json from the animations folder)")
     ap.add_argument("--anim-strength", type=float, default=1.0, help="strength of the added animations (0.3 - 2)")
     ap.add_argument("--parts", default="", help="comma list: face,hair,torso,armL,handL,armR,handR,legL,legR")
     ap.add_argument("--split", action="store_true", help="with --parts: a separate file for each part")
     a = ap.parse_args()
+    if a.all_people:
+        a.person = ALL_PEOPLE
     anims = [x for x in a.anim.split(",") if x]
     if a.clean:
         out, n, fps, files = clean_skeleton(a.output or a.video or "clean_skeleton.bvh", a.seconds, a.fps, anims, a.anim_strength,

@@ -83,3 +83,13 @@ python video2bvh.py clip.mp4 out.bvh --plus --prop my_prop.json
 - Bones with unusual names stay in the rest pose; the script prints how many bones it matched.
 - Tested on generated Mixamo-style rigs in T-pose and A-pose (direction error of limbs 0 degrees, torso about 2.5 degrees).
   Not yet tried on a real downloaded character: if a rig does not match, send the bone names.
+
+## First-person camera
+
+`first_person.py` adds a camera `FP_Camera` that moves like the head of the person in the Glo.Skel BVH, and hides every bone except the arms (an arms-only view like in shooters).
+
+1. Import the BVH from Glo.Skel: File > Import > Motion Capture (.bvh). For running, use "In place" and "Seamless loop".
+2. Select the armature, open the Scripting tab, load `first_person.py` and press Run Script.
+3. Change the values at the top of the file: `BOB` (strength of the head bob, 0-1), `TURN` (how much the camera follows the head turns), `HORIZON` (levels the horizon, 0-1), `SMOOTH` (smoothing in frames), `FOV`, `ARMS_ONLY`.
+
+The camera follows the head itself, not the shoulders, so the picture does not swing with the torso while running. If the head looks down in the video, `HORIZON` lifts it. The bones `Head`, `LArm` and `RArm` are required.
